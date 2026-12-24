@@ -995,7 +995,7 @@ impl Txn {
                     if let Some((k, _)) = cs
                         .last_write
                         .range::<Vec<u8>, _>((lo.clone(), hi.clone()))
-                        .find(|(_, &ts)| ts > self.start_ts)
+                        .find(|&(_, &ts)| ts > self.start_ts)
                     {
                         eng.bump_conflict_count()?;
                         return Err(Error::Conflict(format!(
