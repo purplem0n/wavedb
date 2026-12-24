@@ -17,7 +17,8 @@ use crate::kv::{prefix_range, Txn};
 use crate::stmt::SelectStmt;
 use crate::value::{decode_row, encode_key_value, encode_row, ColumnType, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 pub const CAT_PREFIX: u8 = 0x01;
 pub const VIEW_PREFIX: u8 = 0x03;
@@ -178,20 +179,26 @@ impl TableDef {
 
     pub fn decode_value(&self, bytes: &[u8]) -> Result<Vec<Value>> {
         let pairs = decode_row(bytes)?;
-        let mut row: Vec<Value> = Vec::with_capacity(self.columns.len());
-        for c in &self.columns {
-            let v = pairs
-                .iter()
-                .find(|(id, _)| *id == c.id)
-                .map(|(_, v)| v.clone());
-            row.push(match v {
-                Some(v) => v,
-                // column added after this row was written -> constant default
-                None => match &c.default {
-                    Some(ColDefault::Value { v }) => v.clone(),
-                    _ => Value::Null,
-                },
-            });
+        let mut row: Vec<Value> = self
+            .columns
+            .iter()
+            .map(|c| match &c.default {
+                Some(ColDefault::Value { v }) => v.clone(),
+                _ => Value::Null,
+            })
+            .collect();
+        // `columns` has strictly increasing `id`s and `encode_row` emits them in order,
+        // so a two-pointer scan is O(columns) with zero value cloning.
+        let mut ci = 0usize;
+        for (id, v) in pairs {
+            if ci < self.columns.len() && self.columns[ci].id == id {
+                row[ci] = v;
+                ci += 1;
+            } else if let Ok(pos) = self.columns.binary_search_by_key(&id, |c| c.id) {
+                row[pos] = v;
+                ci = pos + 1;
+            }
+            // else: dropped column id, silently ignored
         }
         Ok(row)
     }
@@ -379,20 +386,15 @@ fn ref_columns_unique_on_parent(parent: &TableDef, ref_columns: &[String]) -> bo
         .any(|idx| idx.unique && idx.columns == ref_columns)
 }
 
-fn fk_values(t: &TableDef, row: &[Value], fk: &ForeignKeyDef) -> Result<Vec<Value>> {
-    let mut out = Vec::with_capacity(fk.columns.len());
-    for c in &fk.columns {
-        let p = t
-            .col_pos(c)
-            .ok_or_else(|| Error::NotFound(format!("column \"{c}\" not found")))?;
-        out.push(row[p].clone());
-    }
-    Ok(out)
-}
-
-fn fk_parent_exists(txn: &mut Txn, parent: &TableDef, fk: &ForeignKeyDef, child_vals: &[Value]) -> Result<bool> {
+/// Derive the parent lookup key (PK row key or UNIQUE secondary index guard key)
+/// for an FK reference. Returns `Ok(None)` if any child FK column is NULL (`MATCH SIMPLE`).
+pub(crate) fn fk_parent_lookup_key(
+    parent: &TableDef,
+    fk: &ForeignKeyDef,
+    child_vals: &[Value],
+) -> Result<Option<Vec<u8>>> {
     if child_vals.iter().any(|v| v.is_null()) {
-        return Ok(true);
+        return Ok(None);
     }
     if fk.ref_columns.len() != child_vals.len() {
         return Err(Error::Invalid("foreign key column count mismatch".into()));
@@ -404,13 +406,40 @@ fn fk_parent_exists(txn: &mut Txn, parent: &TableDef, fk: &ForeignKeyDef, child_
             .ok_or_else(|| Error::NotFound(format!("column \"{rc}\" not found in \"{}\"", parent.name)))?;
         row[p] = val.clone();
     }
-    for pk_col in &parent.primary_key {
-        if row[parent.col_pos(pk_col).unwrap()].is_null() {
-            return Ok(false);
-        }
+    if parent.primary_key == fk.ref_columns {
+        let pk = parent.pk_enc(&row);
+        return Ok(Some(parent.row_key(&pk)));
     }
-    let pk = parent.pk_enc(&row);
-    Ok(txn.get(&parent.row_key(&pk))?.is_some())
+    if let Some(idx) = parent
+        .indexes
+        .iter()
+        .find(|idx| idx.unique && idx.columns == fk.ref_columns)
+    {
+        return Ok(Some(parent.guard_key(idx, &row)));
+    }
+    Err(Error::Constraint(format!(
+        "foreign key target \"{}\" ({}) has no matching PRIMARY KEY or UNIQUE index",
+        parent.name,
+        fk.ref_columns.join(", ")
+    )))
+}
+
+fn fk_parent_exists(txn: &mut Txn, parent: &TableDef, fk: &ForeignKeyDef, child_vals: &[Value]) -> Result<bool> {
+    let Some(key) = fk_parent_lookup_key(parent, fk, child_vals)? else {
+        return Ok(true);
+    };
+    Ok(txn.get(&key)?.is_some())
+}
+
+pub(crate) fn fk_values(t: &TableDef, row: &[Value], fk: &ForeignKeyDef) -> Result<Vec<Value>> {
+    let mut out = Vec::with_capacity(fk.columns.len());
+    for c in &fk.columns {
+        let p = t
+            .col_pos(c)
+            .ok_or_else(|| Error::NotFound(format!("column \"{c}\" not found")))?;
+        out.push(row[p].clone());
+    }
+    Ok(out)
 }
 
 fn fk_violation(child: &TableDef, fk: &ForeignKeyDef) -> Error {
@@ -440,7 +469,12 @@ fn fk_references_own_primary_key(t: &TableDef, fk: &ForeignKeyDef, row: &[Value]
     Ok(true)
 }
 
-pub(crate) fn check_row_foreign_keys(txn: &mut Txn, t: &TableDef, row: &[Value]) -> Result<()> {
+pub(crate) fn check_row_foreign_keys_with_cache(
+    txn: &mut Txn,
+    t: &TableDef,
+    row: &[Value],
+    cache: &mut HashMap<String, Arc<TableDef>>,
+) -> Result<()> {
     for fk in &t.foreign_keys {
         let vals = fk_values(t, row, fk)?;
         if vals.iter().all(|v| v.is_null()) {
@@ -449,24 +483,37 @@ pub(crate) fn check_row_foreign_keys(txn: &mut Txn, t: &TableDef, row: &[Value])
         if fk_references_own_primary_key(t, fk, row)? {
             continue;
         }
-        let parent = if fk.ref_table == t.name {
-            t.clone()
+        let exists = if fk.ref_table == t.name {
+            fk_parent_exists(txn, t, fk, &vals)?
         } else {
-            require_table(txn, &fk.ref_table)?
+            let parent = if let Some(p) = cache.get(&fk.ref_table) {
+                p.clone()
+            } else {
+                let p = Arc::new(require_table(txn, &fk.ref_table)?);
+                cache.insert(fk.ref_table.clone(), p.clone());
+                p
+            };
+            fk_parent_exists(txn, &parent, fk, &vals)?
         };
-        if !fk_parent_exists(txn, &parent, fk, &vals)? {
+        if !exists {
             return Err(fk_violation(t, fk));
         }
     }
     Ok(())
 }
 
+pub(crate) fn check_row_foreign_keys(txn: &mut Txn, t: &TableDef, row: &[Value]) -> Result<()> {
+    let mut cache = HashMap::new();
+    check_row_foreign_keys_with_cache(txn, t, row, &mut cache)
+}
+
 fn validate_existing_rows_foreign_keys(txn: &mut Txn, table: &TableDef) -> Result<()> {
+    let mut cache = HashMap::new();
     let (lo, hi) = prefix_range(&table.row_prefix());
     for item in txn.scan(lo, hi, false)? {
         let (_, v) = item?;
         let row = table.decode_value(&v)?;
-        check_row_foreign_keys(txn, table, &row)?;
+        check_row_foreign_keys_with_cache(txn, table, &row, &mut cache)?;
     }
     Ok(())
 }
@@ -563,27 +610,287 @@ pub fn list_views(txn: &mut Txn) -> Result<Vec<ViewDef>> {
     Ok(out)
 }
 
-fn collect_select_base_tables(st: &SelectStmt, out: &mut Vec<String>) {
+fn collect_expr_base_tables(e: &crate::expr::Expr, ctes: &HashSet<String>, out: &mut Vec<String>) {
+    use crate::expr::Expr;
+    match e {
+        Expr::Subquery { query, .. } => collect_select_base_tables_inner(query, ctes, out),
+        Expr::InSubquery { e, query, .. } => {
+            collect_expr_base_tables(e, ctes, out);
+            collect_select_base_tables_inner(query, ctes, out);
+        }
+        Expr::Bin { l, r, .. } => {
+            collect_expr_base_tables(l, ctes, out);
+            collect_expr_base_tables(r, ctes, out);
+        }
+        Expr::Not { e } | Expr::Neg { e } | Expr::IsNull { e, .. } => {
+            collect_expr_base_tables(e, ctes, out);
+        }
+        Expr::In { e, list, .. } => {
+            collect_expr_base_tables(e, ctes, out);
+            for x in list {
+                collect_expr_base_tables(x, ctes, out);
+            }
+        }
+        Expr::Between { e, lo, hi, .. } => {
+            collect_expr_base_tables(e, ctes, out);
+            collect_expr_base_tables(lo, ctes, out);
+            collect_expr_base_tables(hi, ctes, out);
+        }
+        Expr::Like {
+            e,
+            pattern,
+            escape,
+            ..
+        } => {
+            collect_expr_base_tables(e, ctes, out);
+            collect_expr_base_tables(pattern, ctes, out);
+            if let Some(esc) = escape {
+                collect_expr_base_tables(esc, ctes, out);
+            }
+        }
+        Expr::Case {
+            operand,
+            whens,
+            else_,
+        } => {
+            if let Some(o) = operand {
+                collect_expr_base_tables(o, ctes, out);
+            }
+            for (c, t) in whens {
+                collect_expr_base_tables(c, ctes, out);
+                collect_expr_base_tables(t, ctes, out);
+            }
+            if let Some(el) = else_ {
+                collect_expr_base_tables(el, ctes, out);
+            }
+        }
+        Expr::Func { args, .. } => {
+            for a in args {
+                collect_expr_base_tables(a, ctes, out);
+            }
+        }
+        Expr::Window {
+            arg,
+            partition_by,
+            order_by,
+            ..
+        } => {
+            if let Some(a) = arg {
+                collect_expr_base_tables(a, ctes, out);
+            }
+            for p in partition_by {
+                collect_expr_base_tables(p, ctes, out);
+            }
+            for o in order_by {
+                collect_expr_base_tables(&o.expr, ctes, out);
+            }
+        }
+        Expr::Lit { .. } | Expr::Col { .. } => {}
+    }
+}
+
+fn collect_select_base_tables_inner(st: &SelectStmt, outer_ctes: &HashSet<String>, out: &mut Vec<String>) {
+    let mut ctes = outer_ctes.clone();
     for cte in &st.with {
-        collect_select_base_tables(&cte.query, out);
+        collect_select_base_tables_inner(&cte.query, &ctes, out);
+        ctes.insert(cte.name.clone());
     }
     if let Some(from) = &st.from {
         if let Some(sq) = &from.subquery {
-            collect_select_base_tables(sq, out);
-        } else if !from.name.is_empty() {
+            collect_select_base_tables_inner(sq, &ctes, out);
+        } else if !from.name.is_empty() && !ctes.contains(&from.name) {
             out.push(from.name.clone());
         }
     }
     for j in &st.joins {
         if let Some(sq) = &j.table.subquery {
-            collect_select_base_tables(sq, out);
-        } else if !j.table.name.is_empty() {
+            collect_select_base_tables_inner(sq, &ctes, out);
+        } else if !j.table.name.is_empty() && !ctes.contains(&j.table.name) {
             out.push(j.table.name.clone());
         }
+        collect_expr_base_tables(&j.on, &ctes, out);
+    }
+    for item in &st.columns {
+        if let crate::stmt::SelectItem::Expr { expr, .. } = item {
+            collect_expr_base_tables(expr, &ctes, out);
+        }
+    }
+    if let Some(w) = &st.where_ {
+        collect_expr_base_tables(w, &ctes, out);
+    }
+    for g in &st.group_by {
+        collect_expr_base_tables(g, &ctes, out);
+    }
+    if let Some(h) = &st.having {
+        collect_expr_base_tables(h, &ctes, out);
+    }
+    for o in &st.order_by {
+        collect_expr_base_tables(&o.expr, &ctes, out);
     }
     if let Some(u) = &st.union {
-        collect_select_base_tables(&u.right, out);
+        collect_select_base_tables_inner(&u.right, &ctes, out);
     }
+}
+
+fn collect_select_base_tables(st: &SelectStmt, out: &mut Vec<String>) {
+    let ctes = HashSet::new();
+    collect_select_base_tables_inner(st, &ctes, out);
+}
+
+fn rewrite_expr_table_name(
+    e: &mut crate::expr::Expr,
+    old: &str,
+    new: &str,
+    ctes: &HashSet<String>,
+) -> bool {
+    use crate::expr::Expr;
+    let mut changed = false;
+    match e {
+        Expr::Subquery { query, .. } => {
+            changed |= rewrite_select_table_name(query, old, new, ctes);
+        }
+        Expr::InSubquery { e, query, .. } => {
+            changed |= rewrite_expr_table_name(e, old, new, ctes);
+            changed |= rewrite_select_table_name(query, old, new, ctes);
+        }
+        Expr::Bin { l, r, .. } => {
+            changed |= rewrite_expr_table_name(l, old, new, ctes);
+            changed |= rewrite_expr_table_name(r, old, new, ctes);
+        }
+        Expr::Not { e } | Expr::Neg { e } | Expr::IsNull { e, .. } => {
+            changed |= rewrite_expr_table_name(e, old, new, ctes);
+        }
+        Expr::In { e, list, .. } => {
+            changed |= rewrite_expr_table_name(e, old, new, ctes);
+            for x in list {
+                changed |= rewrite_expr_table_name(x, old, new, ctes);
+            }
+        }
+        Expr::Between { e, lo, hi, .. } => {
+            changed |= rewrite_expr_table_name(e, old, new, ctes);
+            changed |= rewrite_expr_table_name(lo, old, new, ctes);
+            changed |= rewrite_expr_table_name(hi, old, new, ctes);
+        }
+        Expr::Like {
+            e,
+            pattern,
+            escape,
+            ..
+        } => {
+            changed |= rewrite_expr_table_name(e, old, new, ctes);
+            changed |= rewrite_expr_table_name(pattern, old, new, ctes);
+            if let Some(esc) = escape {
+                changed |= rewrite_expr_table_name(esc, old, new, ctes);
+            }
+        }
+        Expr::Case {
+            operand,
+            whens,
+            else_,
+        } => {
+            if let Some(o) = operand {
+                changed |= rewrite_expr_table_name(o, old, new, ctes);
+            }
+            for (c, t) in whens {
+                changed |= rewrite_expr_table_name(c, old, new, ctes);
+                changed |= rewrite_expr_table_name(t, old, new, ctes);
+            }
+            if let Some(el) = else_ {
+                changed |= rewrite_expr_table_name(el, old, new, ctes);
+            }
+        }
+        Expr::Func { args, .. } => {
+            for a in args {
+                changed |= rewrite_expr_table_name(a, old, new, ctes);
+            }
+        }
+        Expr::Window {
+            arg,
+            partition_by,
+            order_by,
+            ..
+        } => {
+            if let Some(a) = arg {
+                changed |= rewrite_expr_table_name(a, old, new, ctes);
+            }
+            for p in partition_by {
+                changed |= rewrite_expr_table_name(p, old, new, ctes);
+            }
+            for o in order_by {
+                changed |= rewrite_expr_table_name(&mut o.expr, old, new, ctes);
+            }
+        }
+        Expr::Lit { .. } | Expr::Col { .. } => {}
+    }
+    changed
+}
+
+fn rewrite_select_table_name(
+    st: &mut SelectStmt,
+    old: &str,
+    new: &str,
+    outer_ctes: &HashSet<String>,
+) -> bool {
+    let mut changed = false;
+    let mut ctes = outer_ctes.clone();
+    for cte in &mut st.with {
+        changed |= rewrite_select_table_name(&mut cte.query, old, new, &ctes);
+        ctes.insert(cte.name.clone());
+    }
+    if let Some(from) = &mut st.from {
+        if let Some(sq) = &mut from.subquery {
+            changed |= rewrite_select_table_name(sq, old, new, &ctes);
+        } else if from.name == old && !ctes.contains(old) {
+            from.name = new.to_string();
+            if from.alias.is_none() {
+                from.alias = Some(old.to_string());
+            }
+            changed = true;
+        }
+    }
+    for j in &mut st.joins {
+        if let Some(sq) = &mut j.table.subquery {
+            changed |= rewrite_select_table_name(sq, old, new, &ctes);
+        } else if j.table.name == old && !ctes.contains(old) {
+            j.table.name = new.to_string();
+            if j.table.alias.is_none() {
+                j.table.alias = Some(old.to_string());
+            }
+            changed = true;
+        }
+        changed |= rewrite_expr_table_name(&mut j.on, old, new, &ctes);
+    }
+    for item in &mut st.columns {
+        if let crate::stmt::SelectItem::Expr { expr, .. } = item {
+            changed |= rewrite_expr_table_name(expr, old, new, &ctes);
+        }
+    }
+    if let Some(w) = &mut st.where_ {
+        changed |= rewrite_expr_table_name(w, old, new, &ctes);
+    }
+    for g in &mut st.group_by {
+        changed |= rewrite_expr_table_name(g, old, new, &ctes);
+    }
+    if let Some(h) = &mut st.having {
+        changed |= rewrite_expr_table_name(h, old, new, &ctes);
+    }
+    for o in &mut st.order_by {
+        changed |= rewrite_expr_table_name(&mut o.expr, old, new, &ctes);
+    }
+    if let Some(u) = &mut st.union {
+        changed |= rewrite_select_table_name(&mut u.right, old, new, &ctes);
+    }
+    changed
+}
+
+fn sync_views_table_rename(txn: &mut Txn, old: &str, new: &str) -> Result<()> {
+    let empty_ctes = HashSet::new();
+    for mut v in list_views(txn)? {
+        if rewrite_select_table_name(&mut v.query, old, new, &empty_ctes) {
+            txn.put(&view_key(&v.name), &serde_json::to_vec(&v)?)?;
+        }
+    }
+    Ok(())
 }
 
 fn views_referencing_table(txn: &mut Txn, table_name: &str) -> Result<Vec<String>> {
@@ -833,15 +1140,20 @@ pub fn create_index(
     }
     let idx = add_index_def(txn, &mut table, spec)?;
     table.version += 1;
-    // backfill
+    // backfill (streaming, no full-table materialization)
+    backfill_index(txn, &table, &idx)?;
+    save_table(txn, &table)
+}
+
+fn backfill_index(txn: &mut Txn, table: &TableDef, idx: &IndexDef) -> Result<()> {
     let (lo, hi) = prefix_range(&table.row_prefix());
     let prefix_len = table.row_prefix().len();
-    let rows: Vec<(Vec<u8>, Vec<u8>)> = txn.scan(lo, hi, false)?.collect::<Result<_>>()?;
-    for (k, v) in rows {
+    for item in txn.scan(lo, hi, false)? {
+        let (k, v) = item?;
         let row = table.decode_value(&v)?;
         let pk_enc = &k[prefix_len..];
-        if idx.unique && !table.index_has_null(&idx, &row) {
-            let gk = table.guard_key(&idx, &row);
+        if idx.unique && !table.index_has_null(idx, &row) {
+            let gk = table.guard_key(idx, &row);
             if txn.get(&gk)?.is_some() {
                 return Err(Error::Constraint(format!(
                     "cannot create unique index \"{}\": duplicate values exist",
@@ -850,18 +1162,15 @@ pub fn create_index(
             }
             txn.put(&gk, pk_enc)?;
         }
-        txn.put(&table.index_key(&idx, &row, pk_enc), pk_enc)?;
+        txn.put(&table.index_key(idx, &row, pk_enc), pk_enc)?;
     }
-    save_table(txn, &table)
+    Ok(())
 }
 
 fn delete_prefix(txn: &mut Txn, prefix: &[u8]) -> Result<()> {
     let (lo, hi) = prefix_range(prefix);
-    let keys: Vec<Vec<u8>> = txn
-        .scan(lo, hi, false)?
-        .map(|r| r.map(|(k, _)| k))
-        .collect::<Result<_>>()?;
-    for k in keys {
+    for item in txn.scan(lo, hi, false)? {
+        let (k, _) = item?;
         txn.delete(&k)?;
     }
     Ok(())
@@ -962,6 +1271,9 @@ pub fn alter_table(txn: &mut Txn, name: &str, action: &AlterAction) -> Result<Ta
     let mut t = require_table(txn, name)?;
     match action {
         AlterAction::AddColumn { column } => {
+            if !valid_ident(&column.name) {
+                return Err(Error::Invalid(format!("invalid column name \"{}\"", column.name)));
+            }
             if t.col_pos(&column.name).is_some() {
                 return Err(Error::Constraint(format!("column \"{}\" already exists", column.name)));
             }
@@ -973,16 +1285,28 @@ pub fn alter_table(txn: &mut Txn, name: &str, action: &AlterAction) -> Result<Ta
                     "adding a NOT NULL column requires a DEFAULT".into(),
                 ));
             }
+            let coerced_default = match &column.default {
+                Some(ColDefault::Value { v }) => {
+                    let cv = column.ty.coerce(v.clone())?;
+                    if !column.nullable && cv.is_null() {
+                        return Err(Error::Constraint(
+                            "adding a NOT NULL column requires a non-NULL DEFAULT".into(),
+                        ));
+                    }
+                    Some(ColDefault::Value { v: cv })
+                }
+                other => other.clone(),
+            };
             t.columns.push(ColumnDef {
                 id: t.next_col_id,
                 name: column.name.clone(),
                 ty: column.ty,
                 nullable: column.nullable,
-                default: column.default.clone(),
+                default: coerced_default,
             });
             t.next_col_id += 1;
             if column.unique {
-                add_index_def(
+                let idx = add_index_def(
                     txn,
                     &mut t,
                     &IndexSpec {
@@ -991,6 +1315,24 @@ pub fn alter_table(txn: &mut Txn, name: &str, action: &AlterAction) -> Result<Ta
                         unique: true,
                     },
                 )?;
+                backfill_index(txn, &t, &idx)?;
+            }
+            if let Some(r) = &column.references {
+                let fk = ForeignKeyDef {
+                    name: None,
+                    columns: vec![column.name.clone()],
+                    ref_table: r.table.clone(),
+                    ref_columns: r.columns.clone(),
+                };
+                validate_foreign_key_def(txn, &t, &fk)?;
+                if t.foreign_keys.iter().any(|x| x.columns == fk.columns) {
+                    return Err(Error::Constraint(format!(
+                        "foreign key on \"{}\" already exists",
+                        fk.columns.join(", ")
+                    )));
+                }
+                t.foreign_keys.push(fk);
+                validate_existing_rows_foreign_keys(txn, &t)?;
             }
         }
         AlterAction::DropColumn { name: col } => {
@@ -1051,10 +1393,17 @@ pub fn alter_table(txn: &mut Txn, name: &str, action: &AlterAction) -> Result<Ta
             sync_fk_column_rename(txn, name, from, to)?;
         }
         AlterAction::RenameTable { to } => {
+            if !valid_ident(to) {
+                return Err(Error::Invalid(format!("invalid table name \"{to}\"")));
+            }
             if load_table(txn, to)?.is_some() {
                 return Err(Error::Constraint(format!("table \"{to}\" already exists")));
             }
+            if load_view(txn, to)?.is_some() {
+                return Err(Error::Constraint(format!("view \"{to}\" already exists")));
+            }
             sync_fk_ref_table(txn, name, to)?;
+            sync_views_table_rename(txn, name, to)?;
             for fk in t.foreign_keys.iter_mut() {
                 if fk.ref_table == name {
                     fk.ref_table = to.clone();

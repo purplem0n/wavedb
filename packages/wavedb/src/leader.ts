@@ -1,9 +1,9 @@
 // Simple leader lease for single-host `wave serve` failover (one writer on data.wave).
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hostname } from "node:os";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 /** Unique per process start; distinguishes PID reuse after restart on the same host. */
 const processInstanceId = randomUUID();
@@ -73,9 +73,54 @@ function readLease(path: string): LeaderLease | null {
   }
 }
 
+function withLeaseLock<T>(path: string, fn: () => T): T {
+  const lockPath = `${path}.lock`;
+  mkdirSync(dirname(path), { recursive: true });
+  let fd: number | undefined;
+  for (let i = 0; i < 40; i++) {
+    try {
+      fd = openSync(lockPath, "wx", 0o600);
+      break;
+    } catch (e: unknown) {
+      if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") throw e;
+      // Recover stale lock files left by crashed processes (> 10s old)
+      try {
+        const st = statSync(lockPath);
+        if (Date.now() - st.mtimeMs > 10_000) {
+          unlinkSync(lockPath);
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      const waitEnd = Date.now() + 5;
+      while (Date.now() < waitEnd) {
+        /* brief spin */
+      }
+    }
+  }
+  if (fd === undefined) {
+    throw new Error("could not acquire leader lease lock");
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      closeSync(fd);
+    } catch {
+      /* ignore */
+    }
+    try {
+      unlinkSync(lockPath);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 function writeLeaseAtomic(path: string, lease: LeaderLease): void {
   mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   writeFileSync(tmp, JSON.stringify(lease, null, 2), { mode: 0o600 });
   renameSync(tmp, path);
   try {
@@ -85,26 +130,28 @@ function writeLeaseAtomic(path: string, lease: LeaderLease): void {
   }
 }
 
-/** Compare-and-swap: write only if on-disk lease still matches `expected`. */
+/** Compare-and-swap protected by an atomic lockfile: write only if on-disk lease still matches `expected`. */
 function writeLeaseCas(path: string, lease: LeaderLease, expected: LeaderLease | null): boolean {
-  const cur = readLease(path);
-  if (expected === null) {
-    if (cur !== null) return false;
-  } else if (!cur || cur.holder !== expected.holder || cur.expiresAt !== expected.expiresAt || cur.generation !== expected.generation) {
-    return false;
-  }
-  writeLeaseAtomic(path, lease);
-  return true;
+  return withLeaseLock(path, () => {
+    const cur = readLease(path);
+    if (expected === null) {
+      if (cur !== null) return false;
+    } else if (!cur || cur.holder !== expected.holder || cur.expiresAt !== expected.expiresAt || cur.generation !== expected.generation) {
+      return false;
+    }
+    writeLeaseAtomic(path, lease);
+    return true;
+  });
 }
 
 /** Returns true if this process holds or acquired the lease. */
 export function acquireLeaderLease(opts: LeaderOptions): { ok: boolean; lease?: LeaderLease; reason?: string } {
   const ttl = opts.ttlMs ?? 15_000;
   const path = leasePath(opts.dataPath);
-  const now = Date.now();
   const host = leaderHostId();
 
   for (let attempt = 0; attempt < 8; attempt++) {
+    const now = Date.now();
     const cur = readLease(path);
     if (cur && cur.expiresAt > now && !canReclaimStaleLeaderLease(cur, host)) {
       return {
@@ -133,27 +180,37 @@ export function verifyLeaderFence(dataPath: string, lease: LeaderLease | undefin
   if (!lease) return true;
   const cur = readLease(leasePath(dataPath));
   if (!cur) return false;
-  return cur.holder === lease.holder && cur.generation === lease.generation;
+  return cur.holder === lease.holder && cur.generation === lease.generation && cur.expiresAt > Date.now();
 }
 
 export function renewLeaderLease(opts: LeaderOptions, holder: string): boolean {
   const path = leasePath(opts.dataPath);
-  const cur = readLease(path);
-  if (!cur || cur.holder !== holder) return false;
-  const ttl = opts.ttlMs ?? 15_000;
-  const updated: LeaderLease = { ...cur, expiresAt: Date.now() + ttl };
-  return writeLeaseCas(path, updated, cur);
+  return withLeaseLock(path, () => {
+    const cur = readLease(path);
+    if (!cur || cur.holder !== holder) return false;
+    const ttl = opts.ttlMs ?? 15_000;
+    const updated: LeaderLease = { ...cur, expiresAt: Date.now() + ttl };
+    writeLeaseAtomic(path, updated);
+    return true;
+  });
 }
 
 export function releaseLeaderLease(opts: LeaderOptions, holder: string): void {
   const path = leasePath(opts.dataPath);
-  const cur = readLease(path);
-  if (cur?.holder === holder) {
-    try {
-      unlinkSync(path);
-    } catch {
-      /* ignore */
-    }
+  if (!existsSync(path)) return;
+  try {
+    withLeaseLock(path, () => {
+      const cur = readLease(path);
+      if (cur?.holder === holder) {
+        try {
+          unlinkSync(path);
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+  } catch {
+    /* ignore */
   }
 }
 

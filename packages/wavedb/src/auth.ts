@@ -1,7 +1,7 @@
 // Superuser credentials and session auth for Wave HTTP / Studio (not app SQL tables).
 
 import { createHmac, randomBytes, scrypt, scryptSync, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import type { IncomingMessage } from "node:http";
@@ -35,8 +35,8 @@ export interface WaveAuth {
   cookiePath: string;
   hasAdmin(): boolean;
   status(req?: IncomingMessage): { phase: "setup" | "login" | "ready"; authenticated?: boolean };
-  setup(password: string, setupToken?: string): Promise<void>;
-  login(password: string): Promise<string>;
+  setup(password: string, setupToken?: string, clientKey?: string): Promise<void>;
+  login(password: string, clientKey?: string): Promise<string>;
   verifySession(token: string | undefined): boolean;
   parseCookie(header: string | undefined): string | undefined;
   sessionCookie(token: string, secure: boolean): string;
@@ -143,10 +143,42 @@ function sessionSecret(dataPath: string): Buffer {
   const env = process.env.WAVE_SESSION_SECRET;
   if (env) return Buffer.from(env, "utf8");
   const p = join(waveDir(dataPath), SESSION_KEY_FILE);
-  if (existsSync(p)) return Buffer.from(readFileSync(p, "utf8").trim(), "hex");
+  const readAndValidate = (): Buffer => {
+    const hex = readFileSync(p, "utf8").trim();
+    if (!/^[0-9a-f]{64}$/i.test(hex)) {
+      throw new Error(`invalid session signing key in ${p}: expected 64 hex characters`);
+    }
+    return Buffer.from(hex, "hex");
+  };
+  if (existsSync(p)) return readAndValidate();
   const key = randomBytes(32);
-  writeFileSync(p, key.toString("hex") + "\n", { mode: 0o600 });
-  return key;
+  const tmp = `${p}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(tmp, key.toString("hex") + "\n", { flag: "wx", mode: 0o600 });
+    try {
+      linkSync(tmp, p);
+      return key;
+    } catch (e: unknown) {
+      const code = (e as NodeJS.ErrnoException)?.code;
+      if (code === "EEXIST") return readAndValidate();
+      if (code === "EPERM" || code === "ENOTSUP") {
+        try {
+          writeFileSync(p, key.toString("hex") + "\n", { flag: "wx", mode: 0o600 });
+          return key;
+        } catch (e2: unknown) {
+          if ((e2 as NodeJS.ErrnoException)?.code === "EEXIST") return readAndValidate();
+          throw e2;
+        }
+      }
+      throw e;
+    }
+  } finally {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 function signSession(secret: Buffer, payload: string): string {
@@ -184,24 +216,49 @@ function parseCookies(header: string | undefined): Record<string, string> {
     if (eq <= 0) continue;
     const k = part.slice(0, eq).trim();
     const v = part.slice(eq + 1).trim();
-    out[k] = decodeURIComponent(v);
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      /* skip malformed percent-encoding */
+    }
   }
   return out;
 }
 
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const LOGIN_WINDOW_MS = 60_000;
 const LOGIN_MAX = 30;
+const MAX_RATE_LIMIT_BUCKETS = 10_000;
 
-function checkRateLimit(key: string): void {
-  const now = Date.now();
-  const e = loginAttempts.get(key);
-  if (!e || e.resetAt < now) {
-    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
-    return;
+class RateLimiter {
+  private readonly buckets = new Map<string, { count: number; resetAt: number }>();
+
+  check(key: string): void {
+    const now = Date.now();
+    const e = this.buckets.get(key);
+    if (!e || e.resetAt < now) {
+      if (this.buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+        for (const [k, v] of this.buckets) {
+          if (v.resetAt < now) this.buckets.delete(k);
+        }
+        if (this.buckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+          const oldest = this.buckets.keys().next().value;
+          if (oldest !== undefined) this.buckets.delete(oldest);
+        }
+      }
+      this.buckets.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+      return;
+    }
+    e.count += 1;
+    if (e.count > LOGIN_MAX) {
+      const err = new Error("too many attempts; try again later");
+      (err as any).code = "WAVE_RATE_LIMIT";
+      throw err;
+    }
   }
-  e.count += 1;
-  if (e.count > LOGIN_MAX) throw new Error("too many attempts; try again later");
+
+  reset(key: string): void {
+    this.buckets.delete(key);
+  }
 }
 
 export function initWaveAuth(dataPath: string, opts: WaveAuthOptions = {}): WaveAuth {
@@ -222,6 +279,7 @@ export function initWaveAuth(dataPath: string, opts: WaveAuthOptions = {}): Wave
       admin = readAdmin(dataPath);
     }
   }
+  const limiter = new RateLimiter();
   ensureSetupTokenFile(dataPath);
 
   const checkPassword = async (password: string): Promise<boolean> => {
@@ -250,11 +308,11 @@ export function initWaveAuth(dataPath: string, opts: WaveAuthOptions = {}): Wave
       if (req && this.authorize(req)) return { phase: "ready" as const };
       return { phase: "login" as const };
     },
-    async setup(password: string, setupToken?: string) {
+    async setup(password: string, setupToken?: string, clientKey = "global") {
+      limiter.check(`setup:${clientKey}`);
       if (readAdmin(dataPath)) throw new Error("admin already exists");
       if (!verifySetupToken(dataPath, setupToken ?? "")) throw new Error("invalid or missing setup token");
       if (!password || password.length < 8) throw new Error("password must be at least 8 characters");
-      checkRateLimit("setup");
       const salt = randomBytes(16).toString("hex");
       const rec: AdminRecord = {
         passwordHash: await hashPassword(password, salt),
@@ -264,13 +322,16 @@ export function initWaveAuth(dataPath: string, opts: WaveAuthOptions = {}): Wave
       try {
         writeAdmin(dataPath, rec);
         consumeSetupTokenFile(dataPath);
+        limiter.reset(`setup:${clientKey}`);
       } catch {
         throw new Error("admin already exists");
       }
     },
-    async login(password: string) {
-      checkRateLimit("login");
+    async login(password: string, clientKey = "global") {
+      const key = `login:${clientKey}`;
+      limiter.check(key);
       if (!(await checkPassword(password))) throw new Error("invalid password");
+      limiter.reset(key);
       return makeToken();
     },
     verifySession(token: string | undefined) {

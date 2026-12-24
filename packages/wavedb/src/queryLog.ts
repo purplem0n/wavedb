@@ -172,7 +172,7 @@ function parseLogText(text: string): QueryLogEntry[] {
   return parsed;
 }
 
-/** Read up to `maxLines` accepted complete lines from the end of a file (no full-file string). */
+/** Read up to `maxLines` accepted complete lines from the end of a file (O(n), no repeated Buffer.concat). */
 function readLastLines(
   path: string,
   maxLines: number,
@@ -185,30 +185,44 @@ function readLastLines(
     if (size === 0) return [];
     const chunkSize = 64 * 1024;
     let position = size;
-    let buffer = Buffer.alloc(0);
+    let carry: Buffer[] = [];
     const lines: string[] = [];
-    const pushLine = (raw: Buffer) => {
+    const pushBuf = (raw: Buffer) => {
       const line = raw.toString("utf8").trim();
-      if (line && accept(line)) lines.unshift(line);
+      if (line && accept(line)) lines.push(line);
+    };
+    const flushCarry = (head: Buffer) => {
+      if (carry.length === 0) {
+        pushBuf(head);
+        return;
+      }
+      const parts = [head, ...carry.reverse()];
+      carry = [];
+      pushBuf(Buffer.concat(parts));
     };
     while (position > 0 && lines.length < maxLines) {
       const readSize = Math.min(chunkSize, position);
       position -= readSize;
       const chunk = Buffer.alloc(readSize);
       readSync(fd, chunk, 0, readSize, position);
-      buffer = Buffer.concat([chunk, buffer]);
+      let end = readSize;
       while (lines.length < maxLines) {
-        const lastNl = buffer.lastIndexOf(0x0a);
-        if (lastNl < 0) break;
-        const lineBuf = buffer.subarray(lastNl + 1);
-        buffer = buffer.subarray(0, lastNl);
-        pushLine(lineBuf);
+        const nl = chunk.lastIndexOf(0x0a, end - 1);
+        if (nl < 0) break;
+        const slice = chunk.subarray(nl + 1, end);
+        flushCarry(slice);
+        end = nl;
+      }
+      if (end > 0) {
+        carry.push(chunk.subarray(0, end));
       }
     }
-    if (buffer.length > 0 && lines.length < maxLines) {
-      pushLine(buffer);
+    if (carry.length > 0 && lines.length < maxLines) {
+      const parts = carry.reverse();
+      pushBuf(parts.length === 1 ? parts[0]! : Buffer.concat(parts));
     }
-    return lines.slice(-maxLines);
+    lines.reverse();
+    return lines;
   } finally {
     closeSync(fd);
   }

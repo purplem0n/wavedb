@@ -45,6 +45,16 @@ export class Condition extends RawIR<boolean> {}
 const JS_SAFE_INT_MAX = 9007199254740991n;
 const JS_SAFE_INT_MIN = -9007199254740991n;
 
+function isReservedWireObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || v instanceof Date || v instanceof Uint8Array) {
+    return false;
+  }
+  const keys = Object.keys(v);
+  if (keys.length !== 1) return false;
+  const k = keys[0];
+  return k === "$blob" || k === "$int" || k === "$json";
+}
+
 export function encodeValue(v: unknown): unknown {
   if (v === undefined || v === null) return null;
   if (v instanceof Date) return v.getTime();
@@ -53,23 +63,35 @@ export function encodeValue(v: unknown): unknown {
     return { $int: v.toString() };
   }
   if (v instanceof Uint8Array) return { $blob: Buffer.from(v).toString("base64") };
+  if (isReservedWireObject(v)) return { $json: v };
   return v;
 }
 
-export function decodeValue(kind: ColumnKind | undefined, v: unknown): unknown {
+export function decodeValue(kind: ColumnKind | undefined, v: unknown, bigintMode = false): unknown {
   if (v === null || v === undefined) return null;
   if (kind === "timestamp" && typeof v === "number") return new Date(v);
   if (typeof v === "object" && v !== null && !Array.isArray(v)) {
     const o = v as Record<string, unknown>;
-    if (kind !== "json" && typeof o.$blob === "string" && Object.keys(o).length === 1) {
-      return new Uint8Array(Buffer.from(o.$blob, "base64"));
-    }
-    if (typeof o.$int === "string" && Object.keys(o).length === 1) {
-      return BigInt(o.$int);
+    const keys = Object.keys(o);
+    if (keys.length === 1) {
+      if ("$json" in o) {
+        return o.$json;
+      }
+      if (kind !== "json" && typeof o.$blob === "string") {
+        return new Uint8Array(Buffer.from(o.$blob, "base64"));
+      }
+      if (kind !== "json" && typeof o.$int === "string" && /^-?\d+$/.test(o.$int)) {
+        if (kind === "int" && !bigintMode) {
+          throw new RangeError(
+            `Integer ${o.$int} exceeds JS safe integer range; declare this column with bigint() instead of int()`,
+          );
+        }
+        return BigInt(o.$int);
+      }
     }
   }
-  if (kind === "int" && typeof v === "number" && Number.isInteger(v)) {
-    if (v > Number.MAX_SAFE_INTEGER || v < Number.MIN_SAFE_INTEGER) return BigInt(String(v));
+  if (bigintMode && typeof v === "number" && Number.isInteger(v)) {
+    return BigInt(v);
   }
   return v;
 }

@@ -110,7 +110,7 @@ impl NativeDb {
         let db = self.handle()?;
         Ok(job(move || {
             let stmt = parse_stmt(&statement)?;
-            Ok(serde_json::to_string(&db.execute(&stmt)?)?)
+            Ok(serde_json::to_string(&db.execute_once(&stmt)?)?)
         }))
     }
 
@@ -119,7 +119,7 @@ impl NativeDb {
         let db = self.handle()?;
         Ok(job(move || {
             let p = parse_params(&params)?;
-            Ok(serde_json::to_string(&db.execute_sql(&sql, &p)?)?)
+            Ok(serde_json::to_string(&db.execute_sql_once(&sql, &p)?)?)
         }))
     }
 

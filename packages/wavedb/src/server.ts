@@ -82,6 +82,8 @@ function statusFor(code: string): number {
       return 409;
     case "WAVE_NOT_FOUND":
       return 404;
+    case "WAVE_RATE_LIMIT":
+      return 429;
     case "WAVE_SQL":
     case "WAVE_INVALID":
       return 400;
@@ -319,23 +321,32 @@ export function createWaveHandler(db: Database<any>, opts: HandlerOptions = {}):
       if (!waveAuth) return jsonResponse(200, { phase: "ready", auth: false });
       return jsonResponse(200, { ...waveAuth.status(req), auth: true, apiPrefix: apiPrefix || "/api" });
     }
+    const clientKey =
+      reqLike instanceof Request
+        ? (reqLike.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "fetch")
+        : (reqLike.socket?.remoteAddress || "unknown");
+
     if (method === "POST" && path === "/api/auth/setup") {
       if (!waveAuth) return jsonResponse(400, { error: { code: "WAVE_INVALID", message: "auth disabled" } });
       try {
         const password = String(body.password ?? "");
-        await waveAuth.setup(password, String(body.setupToken ?? ""));
-        const token = await waveAuth.login(password);
+        await waveAuth.setup(password, String(body.setupToken ?? ""), clientKey);
+        const token = await waveAuth.login(password, clientKey);
         return jsonResponse(200, { ok: true }, { "set-cookie": waveAuth.sessionCookie(token, secure) });
       } catch (e) {
-        return jsonResponse(400, { error: { code: "WAVE_INVALID", message: (e as Error).message } });
+        const code = (e as any)?.code === "WAVE_RATE_LIMIT" ? "WAVE_RATE_LIMIT" : "WAVE_INVALID";
+        return jsonResponse(code === "WAVE_RATE_LIMIT" ? 429 : 400, { error: { code, message: (e as Error).message } });
       }
     }
     if (method === "POST" && path === "/api/auth/login") {
       if (!waveAuth) return jsonResponse(400, { error: { code: "WAVE_INVALID", message: "auth disabled" } });
       try {
-        const token = await waveAuth.login(String(body.password ?? ""));
+        const token = await waveAuth.login(String(body.password ?? ""), clientKey);
         return jsonResponse(200, { ok: true }, { "set-cookie": waveAuth.sessionCookie(token, secure) });
-      } catch {
+      } catch (e) {
+        if ((e as any)?.code === "WAVE_RATE_LIMIT") {
+          return jsonResponse(429, { error: { code: "WAVE_RATE_LIMIT", message: (e as Error).message } });
+        }
         return jsonResponse(401, { error: { code: "WAVE_INVALID", message: "invalid password" } });
       }
     }
@@ -428,7 +439,13 @@ export function createWaveHandler(db: Database<any>, opts: HandlerOptions = {}):
     if (/(\.\.|%2e%2e)/i.test(rel)) {
       return new Response(null, { status: 403 });
     }
-    let fileRel = normalize(decodeURIComponent(rel)).replace(/^([/\\])+/, "");
+    let decodedRel: string;
+    try {
+      decodedRel = decodeURIComponent(rel);
+    } catch {
+      return new Response("bad request", { status: 400, headers: { "content-type": "text/plain" } });
+    }
+    let fileRel = normalize(decodedRel).replace(/^([/\\])+/, "");
     if (fileRel.includes("..")) {
       return new Response(null, { status: 403 });
     }
@@ -436,22 +453,26 @@ export function createWaveHandler(db: Database<any>, opts: HandlerOptions = {}):
     if (file !== staticDir && !file.startsWith(staticDir + sep)) {
       return new Response(null, { status: 403 });
     }
-    if (!existsSync(file) || statSync(file).isDirectory()) {
-      if (extname(fileRel)) return new Response("not found", { status: 404 });
-      file = join(staticDir, "index.html");
-      if (!existsSync(file)) return new Response("studio not built", { status: 404 });
+    try {
+      if (!existsSync(file) || statSync(file).isDirectory()) {
+        if (extname(fileRel)) return new Response("not found", { status: 404 });
+        file = join(staticDir, "index.html");
+        if (!existsSync(file)) return new Response("studio not built", { status: 404 });
+      }
+      let data = readFileSync(file);
+      if (file.endsWith(`${sep}index.html`) && normalizePrefix(staticPrefix)) {
+        data = Buffer.from(embedStudioIndex(data.toString("utf8"), staticPrefix, apiPrefix || "/api"), "utf8");
+      }
+      return new Response(data, {
+        status: 200,
+        headers: {
+          "content-type": MIME[extname(file)] ?? "application/octet-stream",
+          "cache-control": file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
+        },
+      });
+    } catch {
+      return new Response("not found", { status: 404 });
     }
-    let data = readFileSync(file);
-    if (file.endsWith(`${sep}index.html`) && normalizePrefix(staticPrefix)) {
-      data = Buffer.from(embedStudioIndex(data.toString("utf8"), staticPrefix, apiPrefix || "/api"), "utf8");
-    }
-    return new Response(data, {
-      status: 200,
-      headers: {
-        "content-type": MIME[extname(file)] ?? "application/octet-stream",
-        "cache-control": file.includes(`${sep}assets${sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
-      },
-    });
   }
 
   async function dispatch(request: Request): Promise<Response | null> {
@@ -595,7 +616,7 @@ export { waveHost, resolveStudioDist, type WaveHost, type WaveHostOptions } from
 
 export async function serve(db: Database<any>, opts: ServeOptions = {}): Promise<WaveServer> {
   const host = opts.host ?? "127.0.0.1";
-  const handler = createWaveHandler(db, { ...opts, auth: opts.auth ?? !!opts.dataPath });
+  const handler = createWaveHandler(db, opts);
   const server = createServer(handler.nodeListener);
 
   await new Promise<void>((ok, fail) => {

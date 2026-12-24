@@ -552,13 +552,14 @@ export class Database<S extends SchemaMap = SchemaMap> extends Querier<S> {
     });
     const applied: string[] = [];
     for (const m of migrations) {
-      await this.tx(async (tx) => {
+      const didApply = await this.tx(async (tx) => {
         const done = await tx.execute("SELECT id FROM _wave_migrations WHERE id = $1", [m.id]);
-        if (done.length) return;
+        if (done.length) return false;
         await m.up(tx);
         await tx.execute("INSERT INTO _wave_migrations (id) VALUES ($1)", [m.id]);
-        applied.push(m.id);
+        return true;
       });
+      if (didApply) applied.push(m.id);
     }
     return applied;
   }

@@ -27,7 +27,7 @@ try {
   assert.equal((await db.query.users.findFirst({ where: { id: 1 } })).n, 10);
   const r = await db.sql`SELECT count(*) AS c FROM users`;
   assert.equal(r[0].c, 2);
-  const server = await w.serve(db);
+  const server = await w.serve(db, { auth: false });
   const remote = await w.connect(server.url, { schema: { users } });
   assert.equal(await remote.query.users.count(), 2);
   await server.close();

@@ -26,6 +26,32 @@ impl PartialEq for Value {
 /// JavaScript `Number.MAX_SAFE_INTEGER` / `MIN_SAFE_INTEGER` (IEEE-754 double).
 const JS_SAFE_INT_MAX: i64 = 9_007_199_254_740_991;
 const JS_SAFE_INT_MIN: i64 = -9_007_199_254_740_991;
+/// Exact IEEE-754 representation of `2^63` (`i64::MAX + 1`).
+const F64_TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
+
+/// Returns `Some(i)` iff `f` is finite, integral, and exactly representable as `i64`.
+pub fn f64_to_i64_exact(f: f64) -> Option<i64> {
+    if !f.is_finite() || f.fract() != 0.0 || f < (i64::MIN as f64) || f >= F64_TWO_POW_63 {
+        return None;
+    }
+    Some(f as i64)
+}
+
+/// Truncates `f` toward zero and returns `Some(i)` iff the result fits in `i64`.
+pub fn f64_trunc_to_i64(f: f64) -> Option<i64> {
+    if !f.is_finite() {
+        return None;
+    }
+    let t = f.trunc();
+    if t < (i64::MIN as f64) || t >= F64_TWO_POW_63 {
+        return None;
+    }
+    Some(t as i64)
+}
+
+fn is_reserved_wire_object(m: &serde_json::Map<String, serde_json::Value>) -> bool {
+    m.len() == 1 && (m.contains_key("$blob") || m.contains_key("$int") || m.contains_key("$json"))
+}
 
 impl Value {
     pub fn from_json(j: &serde_json::Value) -> Value {
@@ -46,6 +72,9 @@ impl Value {
             J::Array(_) => Value::Json(j.clone()),
             J::Object(m) => {
                 if m.len() == 1 {
+                    if let Some(inner) = m.get("$json") {
+                        return Value::Json(inner.clone());
+                    }
                     if let Some(J::String(b64)) = m.get("$blob") {
                         if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(b64) {
                             return Value::Blob(bytes);
@@ -83,7 +112,14 @@ impl Value {
                 );
                 J::Object(m)
             }
-            Value::Json(j) => j.clone(),
+            Value::Json(j) => match j {
+                J::Object(m) if is_reserved_wire_object(m) => {
+                    let mut wrap = serde_json::Map::new();
+                    wrap.insert("$json".into(), j.clone());
+                    J::Object(wrap)
+                }
+                _ => j.clone(),
+            },
         }
     }
 
@@ -102,7 +138,7 @@ impl Value {
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
-            Value::Real(f) if f.fract() == 0.0 => Some(*f as i64),
+            Value::Real(f) => f64_to_i64_exact(*f),
             _ => None,
         }
     }
@@ -167,14 +203,41 @@ fn type_rank(v: &Value) -> u8 {
     }
 }
 
+/// Exact comparison between an `i64` and an `f64` (never loses precision above `2^53`).
+pub fn cmp_int_f64(i: i64, f: f64) -> Option<Ordering> {
+    if f.is_nan() {
+        return None;
+    }
+    if f < (i64::MIN as f64) {
+        return Some(Ordering::Greater);
+    }
+    if f >= F64_TWO_POW_63 {
+        return Some(Ordering::Less);
+    }
+    let t = f.trunc() as i64;
+    match i.cmp(&t) {
+        Ordering::Equal => {
+            let fr = f.fract();
+            if fr == 0.0 {
+                Some(Ordering::Equal)
+            } else if fr > 0.0 {
+                Some(Ordering::Less)
+            } else {
+                Some(Ordering::Greater)
+            }
+        }
+        other => Some(other),
+    }
+}
+
 /// SQL comparison: `None` when either side is NULL or the types are incomparable.
 pub fn sql_cmp(a: &Value, b: &Value) -> Option<Ordering> {
     match (a, b) {
         (Value::Null, _) | (_, Value::Null) => None,
         (Value::Int(x), Value::Int(y)) => Some(x.cmp(y)),
-        (Value::Int(_) | Value::Real(_), Value::Int(_) | Value::Real(_)) => {
-            a.as_f64()?.partial_cmp(&b.as_f64()?)
-        }
+        (Value::Int(x), Value::Real(y)) => cmp_int_f64(*x, *y),
+        (Value::Real(x), Value::Int(y)) => cmp_int_f64(*y, *x).map(|o| o.reverse()),
+        (Value::Real(x), Value::Real(y)) => x.partial_cmp(y),
         (Value::Text(x), Value::Text(y)) => Some(x.cmp(y)),
         (Value::Bool(x), Value::Bool(y)) => Some(x.cmp(y)),
         (Value::Blob(x), Value::Blob(y)) => Some(x.cmp(y)),
@@ -183,16 +246,25 @@ pub fn sql_cmp(a: &Value, b: &Value) -> Option<Ordering> {
     }
 }
 
-/// Total ordering used for ORDER BY, grouping and DISTINCT (NULL sorts first).
+/// Total ordering used for ORDER BY, grouping and DISTINCT (NULL sorts first, NaN sorts after +Inf).
 pub fn sort_cmp(a: &Value, b: &Value) -> Ordering {
     match sql_cmp(a, b) {
         Some(o) => o,
         None => {
             let (ra, rb) = (type_rank(a), type_rank(b));
             if ra != rb {
-                ra.cmp(&rb)
-            } else {
-                Ordering::Equal
+                return ra.cmp(&rb);
+            }
+            match (a, b) {
+                (Value::Real(x), Value::Real(y)) => match (x.is_nan(), y.is_nan()) {
+                    (true, true) => Ordering::Equal,
+                    (true, false) => Ordering::Greater,
+                    (false, true) => Ordering::Less,
+                    (false, false) => Ordering::Equal,
+                },
+                (Value::Real(x), Value::Int(_)) if x.is_nan() => Ordering::Greater,
+                (Value::Int(_), Value::Real(y)) if y.is_nan() => Ordering::Less,
+                _ => Ordering::Equal,
             }
         }
     }
@@ -241,7 +313,7 @@ impl ColumnType {
         Ok(match self {
             ColumnType::Int => match &v {
                 Value::Int(_) => v,
-                Value::Real(f) if f.fract() == 0.0 && f.is_finite() => Value::Int(*f as i64),
+                Value::Real(f) => Value::Int(f64_to_i64_exact(*f).ok_or_else(|| bad(&v))?),
                 Value::Bool(b) => Value::Int(*b as i64),
                 Value::Text(s) => Value::Int(s.trim().parse::<i64>().map_err(|_| bad(&v))?),
                 _ => return Err(bad(&v)),
@@ -278,7 +350,7 @@ impl ColumnType {
             },
             ColumnType::Timestamp => match &v {
                 Value::Int(_) => v,
-                Value::Real(f) if f.is_finite() => Value::Int(*f as i64),
+                Value::Real(f) => Value::Int(f64_trunc_to_i64(*f).ok_or_else(|| bad(&v))?),
                 Value::Text(s) => Value::Int(parse_timestamp(s).ok_or_else(|| bad(&v))?),
                 _ => return Err(bad(&v)),
             },
@@ -301,13 +373,13 @@ fn is_uuid(s: &str) -> bool {
     })
 }
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
+fn days_from_civil(y: i64, m: i64, d: i64) -> Option<i64> {
+    let y = if m <= 2 { y.checked_sub(1)? } else { y };
+    let era = (if y >= 0 { y } else { y.checked_sub(399)? }) / 400;
+    let yoe = y.checked_sub(era.checked_mul(400)?)?;
+    let doy = (153i64.checked_mul(if m > 2 { m - 3 } else { m + 9 })?.checked_add(2)?) / 5 + d - 1;
+    let doe = yoe.checked_mul(365)?.checked_add(yoe / 4)?.checked_sub(yoe / 100)?.checked_add(doy)?;
+    era.checked_mul(146_097)?.checked_add(doe)?.checked_sub(719_468)
 }
 
 /// Parses `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SS[.fff](Z|±HH:MM)` into epoch milliseconds.
@@ -321,29 +393,43 @@ pub fn parse_timestamp(s: &str) -> Option<i64> {
     let y: i64 = dp.next()?.parse().ok()?;
     let m: i64 = dp.next()?.parse().ok()?;
     let d: i64 = dp.next()?.parse().ok()?;
+    if dp.next().is_some() {
+        return None;
+    }
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    let mut ms = days_from_civil(y, m, d) * 86_400_000;
+    let mut ms = days_from_civil(y, m, d)?.checked_mul(86_400_000)?;
     if let Some(rest) = rest {
         let (time, offset_ms) = if let Some(t) = rest.strip_suffix('Z') {
-            (t, 0)
+            (t, 0i64)
         } else if let Some(i) = rest.rfind(['+', '-']).filter(|i| *i > 0) {
             let (t, off) = rest.split_at(i);
-            let sign = if off.starts_with('-') { -1 } else { 1 };
+            let sign: i64 = if off.starts_with('-') { -1 } else { 1 };
             let mut op = off[1..].split(':');
             let oh: i64 = op.next()?.parse().ok()?;
             let om: i64 = op.next().unwrap_or("0").parse().ok()?;
-            (t, sign * (oh * 3_600_000 + om * 60_000))
+            if op.next().is_some() || !(0..=23).contains(&oh) || !(0..=59).contains(&om) {
+                return None;
+            }
+            (t, sign.checked_mul(oh.checked_mul(3_600_000)?.checked_add(om.checked_mul(60_000)?)?)?)
         } else {
-            (rest, 0)
+            (rest, 0i64)
         };
         let mut tp = time.split(':');
         let h: i64 = tp.next()?.parse().ok()?;
         let mi: i64 = tp.next().unwrap_or("0").parse().ok()?;
         let sec_str = tp.next().unwrap_or("0");
+        if tp.next().is_some() || !(0..=23).contains(&h) || !(0..=59).contains(&mi) {
+            return None;
+        }
         let sec: f64 = sec_str.parse().ok()?;
-        ms += h * 3_600_000 + mi * 60_000 + (sec * 1000.0).round() as i64 - offset_ms;
+        if !sec.is_finite() || !(0.0..60.0).contains(&sec) {
+            return None;
+        }
+        let sec_ms = (sec * 1000.0).round() as i64;
+        let tod = h.checked_mul(3_600_000)?.checked_add(mi.checked_mul(60_000)?)?.checked_add(sec_ms)?;
+        ms = ms.checked_add(tod)?.checked_sub(offset_ms)?;
     }
     Some(ms)
 }
@@ -472,6 +558,15 @@ pub fn encode_row(cols: &[(u16, &Value)]) -> Vec<u8> {
     out
 }
 
+fn take_slice<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
+    if b.len() < n {
+        return Err(Error::Storage("corrupt row encoding".into()));
+    }
+    let (head, tail) = b.split_at(n);
+    *b = tail;
+    Ok(head)
+}
+
 /// Decode a row into `(col_id, value)` pairs.
 pub fn decode_row(mut b: &[u8]) -> Result<Vec<(u16, Value)>> {
     let corrupt = || Error::Storage("corrupt row encoding".into());
@@ -483,27 +578,23 @@ pub fn decode_row(mut b: &[u8]) -> Result<Vec<(u16, Value)>> {
         let id = u16::from_le_bytes([b[0], b[1]]);
         let tag = b[2];
         b = &b[3..];
-        let take = |b: &mut &[u8], n: usize| -> Result<Vec<u8>> {
-            if b.len() < n {
-                return Err(corrupt());
-            }
-            let v = b[..n].to_vec();
-            *b = &b[n..];
-            Ok(v)
-        };
         let v = match tag {
-            1 => Value::Int(i64::from_le_bytes(take(&mut b, 8)?.try_into().unwrap())),
-            2 => Value::Real(f64::from_le_bytes(take(&mut b, 8)?.try_into().unwrap())),
+            1 => Value::Int(i64::from_le_bytes(take_slice(&mut b, 8)?.try_into().unwrap())),
+            2 => Value::Real(f64::from_le_bytes(take_slice(&mut b, 8)?.try_into().unwrap())),
             3 | 5 | 6 => {
-                let n = u32::from_le_bytes(take(&mut b, 4)?.try_into().unwrap()) as usize;
-                let data = take(&mut b, n)?;
+                let n = u32::from_le_bytes(take_slice(&mut b, 4)?.try_into().unwrap()) as usize;
+                let data = take_slice(&mut b, n)?;
                 match tag {
-                    3 => Value::Text(String::from_utf8(data).map_err(|_| corrupt())?),
-                    5 => Value::Blob(data),
-                    _ => Value::Json(serde_json::from_slice(&data).map_err(|_| corrupt())?),
+                    3 => Value::Text(
+                        std::str::from_utf8(data)
+                            .map_err(|_| corrupt())?
+                            .to_owned(),
+                    ),
+                    5 => Value::Blob(data.to_vec()),
+                    _ => Value::Json(serde_json::from_slice(data).map_err(|_| corrupt())?),
                 }
             }
-            4 => Value::Bool(take(&mut b, 1)?[0] != 0),
+            4 => Value::Bool(take_slice(&mut b, 1)?[0] != 0),
             _ => return Err(corrupt()),
         };
         out.push((id, v));

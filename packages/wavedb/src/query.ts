@@ -52,7 +52,7 @@ export interface Executor {
 
 export interface ExecResult {
   rowsAffected: number;
-  lastInsertId: number | string | null;
+  lastInsertId: number | bigint | string | null;
 }
 
 export type FieldMap = { [k: string]: Expression<any> | FieldMap };
@@ -74,6 +74,7 @@ const toOrder = (o: OrderInput): IR => {
 interface Slot {
   path: string[];
   kind?: ColumnKind;
+  bigintMode?: boolean;
   group?: string;
 }
 
@@ -83,7 +84,7 @@ function assemble(rows: unknown[][], slots: Slot[], nullableGroups: Set<string>)
     const groupHasValue = new Map<string, boolean>();
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i]!;
-      const v = decodeValue(s.kind, row[i]);
+      const v = decodeValue(s.kind, row[i], s.bigintMode);
       let cur = obj;
       for (let p = 0; p < s.path.length - 1; p++) {
         cur = cur[s.path[p]!] ??= {};
@@ -116,7 +117,7 @@ function tableItems(t: AnyTable, nested: boolean, items: IR[], slots: Slot[]) {
   const a = tableAlias(t);
   for (const c of m.columns) {
     items.push({ t: "expr", expr: { t: "col", table: a, name: c.name }, alias: `${a}.${c.key}` });
-    slots.push({ path: nested ? [a, c.key] : [c.key], kind: c.config.kind, group: a });
+    slots.push({ path: nested ? [a, c.key] : [c.key], kind: c.config.kind, bigintMode: c.config.bigintMode, group: a });
   }
 }
 
@@ -280,14 +281,15 @@ function returningItems(table: AnyTable, fields?: FieldMap): { items: IR[]; slot
     const m = tableMeta(table);
     for (const c of m.columns) {
       items.push({ t: "expr", expr: { t: "col", table: m.name, name: c.name }, alias: c.key });
-      slots.push({ path: [c.key], kind: c.config.kind });
+      slots.push({ path: [c.key], kind: c.config.kind, bigintMode: c.config.bigintMode });
     }
   }
   return { items, slots };
 }
 
 function execResult(r: RawResult): ExecResult {
-  return { rowsAffected: r.rowsAffected, lastInsertId: (r.lastInsertId as number | string | null | undefined) ?? null };
+  const lid = decodeValue(undefined, r.lastInsertId) as number | bigint | string | null | undefined;
+  return { rowsAffected: r.rowsAffected, lastInsertId: lid ?? null };
 }
 
 export class InsertBuilder<T extends AnyTable, R = ExecResult> implements PromiseLike<R> {

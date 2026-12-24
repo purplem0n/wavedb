@@ -3,9 +3,9 @@
  * After install: fetch prebuilt wave.<platform>-<arch>.node from GitHub Releases
  * when the addon is not already present (monorepo build, WAVE_NATIVE_PATH, etc.).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -54,21 +54,37 @@ async function main() {
   const checksumsPath = join(pkgRoot, "native", "checksums.json");
   let expected = process.env.WAVE_NATIVE_SHA256;
   if (!expected && existsSync(checksumsPath)) {
-    try {
-      const sums = JSON.parse(readFileSync(checksumsPath, "utf8"));
-      expected = sums[file];
-    } catch {
-      /* ignore */
-    }
+    const sums = JSON.parse(readFileSync(checksumsPath, "utf8"));
+    expected = sums[file];
+  }
+  const allowUnverified = process.env.WAVE_ALLOW_UNVERIFIED_NATIVE === "1";
+  if (!expected && !allowUnverified) {
+    throw new Error(
+      `Refusing to install unverified native binary ${file}: no SHA-256 checksum found (set WAVE_NATIVE_SHA256 or ship native/checksums.json; WAVE_ALLOW_UNVERIFIED_NATIVE=1 overrides)`,
+    );
   }
   if (expected) {
+    if (!/^[0-9a-f]{64}$/i.test(expected)) {
+      throw new Error(`Invalid SHA-256 checksum for ${file}: expected 64 hex characters`);
+    }
     const got = createHash("sha256").update(buf).digest("hex");
     if (got !== expected.toLowerCase()) {
       throw new Error(`SHA-256 mismatch for ${file} (got ${got}, expected ${expected})`);
     }
   }
   mkdirSync(dirname(dest), { recursive: true });
-  writeFileSync(dest, buf);
+  const tmp = `${dest}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(tmp, buf);
+    renameSync(tmp, dest);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+    throw e;
+  }
   console.log(`[wavedb] installed native addon → ${dest}`);
 }
 

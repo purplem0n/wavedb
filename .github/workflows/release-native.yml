@@ -78,6 +78,15 @@ jobs:
           done
           ls -la release-assets
           test "$(ls -1 release-assets/*.node 2>/dev/null | wc -l)" -ge 1
+          node -e '
+            const { createHash } = require("node:crypto");
+            const { readdirSync, readFileSync, writeFileSync } = require("node:fs");
+            const sums = {};
+            for (const f of readdirSync("release-assets").filter(f => f.endsWith(".node"))) {
+              sums[f] = createHash("sha256").update(readFileSync("release-assets/" + f)).digest("hex");
+            }
+            writeFileSync("release-assets/checksums.json", JSON.stringify(sums, null, 2) + "\n");
+          '
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -139,3 +148,69 @@ jobs:
           git checkout -B dev origin/dev
           git rebase origin/main
           git push origin dev --force-with-lease
+
+  publish-npm:
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Ensure npm >= 11.5.1 for OIDC trusted publishing
+        run: |
+          set -euo pipefail
+          current="$(npm --version)"
+          echo "npm version: ${current}"
+          node -e '
+            const [maj, min, pat] = process.argv[1].split(".").map(Number);
+            const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+            process.exit(ok ? 0 : 1);
+          ' "${current}" || npm install -g npm@latest
+          npm --version
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+        env:
+          WAVE_SKIP_NATIVE_DOWNLOAD: "1"
+      - name: Build Studio and TypeScript packages
+        run: |
+          set -euo pipefail
+          bun run test:studio
+          node scripts/copy-studio.mjs
+          npx tsc -p packages/wavedb/tsconfig.build.json
+          npx tsc -p packages/wave-cli/tsconfig.build.json
+      - name: Publish @purplemon/wavedb to npm
+        working-directory: packages/wavedb
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          if npm view "@purplemon/wavedb@${VERSION}" version >/dev/null 2>&1; then
+            echo "@purplemon/wavedb@${VERSION} is already published; skipping"
+          else
+            npm publish --provenance --access public
+          fi
+      - name: Publish @purplemon/wave-cli to npm
+        working-directory: packages/wave-cli
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.dependencies && pkg.dependencies["@purplemon/wavedb"] === "workspace:*") {
+              pkg.dependencies["@purplemon/wavedb"] = "^" + process.argv[1];
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            }
+          ' "${VERSION}"
+          if npm view "@purplemon/wave-cli@${VERSION}" version >/dev/null 2>&1; then
+            echo "@purplemon/wave-cli@${VERSION} is already published; skipping"
+          else
+            npm publish --provenance --access public
+          fi

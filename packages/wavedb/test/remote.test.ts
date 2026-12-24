@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { ConflictError, ConstraintError, WaveError, connect, eq, int, serve, table, text } from "../src/index.ts";
+import { ConflictError, ConstraintError, WaveError, bigint, connect, eq, int, serve, table, text } from "../src/index.ts";
 import { cleanup, openTmp } from "./helpers.ts";
 
 afterAll(cleanup);
@@ -10,7 +10,7 @@ const schema = { items };
 describe("remote (HTTP) mode", () => {
   test("typed queries, transactions and errors work over the wire", async () => {
     const { db } = await openTmp({ schema });
-    const server = await serve(db);
+    const server = await serve(db, { auth: false });
     const remote = await connect(server.url, { schema });
 
     await remote.insert(items).values([{ name: "a" }, { name: "b", qty: 5 }]);
@@ -42,10 +42,10 @@ describe("remote (HTTP) mode", () => {
   });
 
   test("wide integers over HTTP", async () => {
-    const wide = table("wide", { id: int().primaryKey(), n: int().notNull() });
+    const wide = table("wide", { id: int().primaryKey(), n: bigint().notNull() });
     const wideSchema = { wide };
     const { db } = await openTmp({ schema: wideSchema });
-    const server = await serve(db);
+    const server = await serve(db, { auth: false });
     const remote = await connect(server.url, { schema: wideSchema });
     const v = 9007199254740993n;
     await remote.insert(wide).values({ id: 1, n: v });
@@ -67,7 +67,7 @@ describe("remote (HTTP) mode", () => {
 
   test("idle remote transactions are rolled back", async () => {
     const { db } = await openTmp({ schema });
-    const server = await serve(db, { txIdleMs: 50 });
+    const server = await serve(db, { auth: false, txIdleMs: 50 });
     const remote = await connect(server.url, { schema });
     const tx = await remote.begin();
     await tx.insert(items).values({ name: "ghost" });
@@ -81,7 +81,7 @@ describe("remote (HTTP) mode", () => {
   test("concurrent remote clients retry conflicts", async () => {
     const { db } = await openTmp({ schema });
     await db.insert(items).values({ name: "ctr" });
-    const server = await serve(db);
+    const server = await serve(db, { auth: false });
     const remote = await connect(server.url, { schema });
     await Promise.all(
       Array.from({ length: 8 }, async () => {

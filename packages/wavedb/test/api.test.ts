@@ -4,6 +4,7 @@ import {
   ConstraintError,
   and,
   asc,
+  bigint,
   count,
   desc,
   eq,
@@ -506,7 +507,7 @@ describe("schema push & migrations", () => {
 
 describe("wide integers", () => {
   test("bigint round-trips through insert and select", async () => {
-    const wide = table("wide", { id: int().primaryKey(), n: int().notNull() });
+    const wide = table("wide", { id: int().primaryKey(), n: bigint().notNull() });
     const { db } = await openTmp({ schema: { wide } });
     const v = 9007199254740993n;
     await db.insert(wide).values({ id: 1, n: v });

@@ -50,50 +50,67 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** HTML for a syntax-highlighted SQL overlay (Studio dark theme tokens). */
+const STR_RE = /'(?:[^']|'')*'/y;
+const NUM_RE = /-?\d+(?:\.\d+)?/y;
+const ID_RE = /"[^"]*"|\w+/y;
+
+/** HTML for a syntax-highlighted SQL overlay (Studio dark theme tokens, O(n) scanner). */
 export function highlightSql(sql: string): string {
+  const parts: string[] = [];
   let i = 0;
-  let out = "";
-  while (i < sql.length) {
-    const rest = sql.slice(i);
-    if (rest.startsWith("--")) {
-      const end = rest.indexOf("\n");
-      const chunk = end === -1 ? rest : rest.slice(0, end);
-      out += `<span class="sql-hl-comment">${escapeHtml(chunk)}</span>`;
-      i += chunk.length;
+  const n = sql.length;
+  while (i < n) {
+    const ch = sql.charCodeAt(i);
+    if (ch === 45 /* '-' */ && i + 1 < n && sql.charCodeAt(i + 1) === 45) {
+      const end = sql.indexOf("\n", i + 2);
+      const stop = end === -1 ? n : end;
+      parts.push(`<span class="sql-hl-comment">${escapeHtml(sql.slice(i, stop))}</span>`);
+      i = stop;
       continue;
     }
-    if (rest.startsWith("/*")) {
-      const end = rest.indexOf("*/");
-      const chunk = end === -1 ? rest : rest.slice(0, end + 2);
-      out += `<span class="sql-hl-comment">${escapeHtml(chunk)}</span>`;
-      i += chunk.length;
+    if (ch === 47 /* '/' */ && i + 1 < n && sql.charCodeAt(i + 1) === 42 /* '*' */) {
+      const end = sql.indexOf("*/", i + 2);
+      const stop = end === -1 ? n : end + 2;
+      parts.push(`<span class="sql-hl-comment">${escapeHtml(sql.slice(i, stop))}</span>`);
+      i = stop;
       continue;
     }
-    const str = /^'(?:[^']|'')*'/.exec(rest);
-    if (str) {
-      out += `<span class="sql-hl-string">${escapeHtml(str[0])}</span>`;
-      i += str[0].length;
-      continue;
+    if (ch === 39 /* "'" */) {
+      STR_RE.lastIndex = i;
+      const m = STR_RE.exec(sql);
+      if (m) {
+        parts.push(`<span class="sql-hl-string">${escapeHtml(m[0])}</span>`);
+        i += m[0].length;
+        continue;
+      }
     }
-    const num = /^-?\d+(?:\.\d+)?/.exec(rest);
-    if (num) {
-      out += `<span class="sql-hl-number">${escapeHtml(num[0])}</span>`;
-      i += num[0].length;
-      continue;
+    if ((ch >= 48 && ch <= 57) || ch === 45 /* '-' */) {
+      NUM_RE.lastIndex = i;
+      const m = NUM_RE.exec(sql);
+      if (m) {
+        parts.push(`<span class="sql-hl-number">${escapeHtml(m[0])}</span>`);
+        i += m[0].length;
+        continue;
+      }
     }
-    const id = /^"[^"]*"|^[\w]+/.exec(rest);
-    if (id) {
-      const raw = id[0];
-      const kw = !raw.startsWith('"') && KEYWORDS.has(raw.toLowerCase());
-      out += kw
-        ? `<span class="sql-hl-keyword">${escapeHtml(raw)}</span>`
-        : `<span class="sql-hl-plain">${escapeHtml(raw)}</span>`;
-      i += raw.length;
-      continue;
+    if (ch === 34 /* '"' */ || (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95 /* '_' */) {
+      ID_RE.lastIndex = i;
+      const m = ID_RE.exec(sql);
+      if (m) {
+        const raw = m[0];
+        const kw = ch !== 34 && KEYWORDS.has(raw.toLowerCase());
+        parts.push(
+          kw
+            ? `<span class="sql-hl-keyword">${escapeHtml(raw)}</span>`
+            : `<span class="sql-hl-plain">${escapeHtml(raw)}</span>`,
+        );
+        i += raw.length;
+        continue;
+      }
     }
-    out += escapeHtml(rest[0]!);
+    parts.push(escapeHtml(sql[i]!));
     i += 1;
   }
-  return out + "\n";
+  parts.push("\n");
+  return parts.join("");
 }

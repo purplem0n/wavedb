@@ -17,9 +17,16 @@ use std::sync::Arc;
 /// A transaction that executes statements against the relational catalog.
 pub struct DbTxn {
     txn: Txn,
+    autocommit: bool,
     tables: HashMap<String, Arc<TableDef>>,
-    /// Pending integer column deltas merged at commit (conflict-free under lock).
+    /// Cached full catalog table list (invalidated on DDL).
+    all_tables: Option<Vec<Arc<TableDef>>>,
+    /// Cached inbound FKs per parent table name (invalidated on DDL).
+    inbound_fks: HashMap<String, Vec<(Arc<TableDef>, ForeignKeyDef)>>,
+    /// Pending integer column deltas merged at commit (autocommit conflict-free under lock).
     commutative: HashMap<Vec<u8>, (Arc<TableDef>, Vec<Value>, Vec<(HashMap<usize, i64>, Option<BExpr>)>)>,
+    /// Outbound FK lookup keys to re-verify under the commit lock.
+    fk_outbound_checks: Vec<(String, Vec<u8>)>,
 }
 
 enum SourceKind {
@@ -751,19 +758,10 @@ fn cmp_window_order(a: &[Value], b: &[Value], order: &[(BExpr, bool)]) -> Orderi
 
 fn apply_windows(
     specs: &[BoundWindowSpec],
-    select_b: &[BExpr],
     sources: &[Vec<Value>],
-    rows: &mut [Vec<Value>],
-) -> Result<()> {
+) -> Result<Vec<Vec<Value>>> {
+    let mut win_vals = vec![vec![Value::Null; specs.len()]; sources.len()];
     for (spec_id, spec) in specs.iter().enumerate() {
-        let out_cols: Vec<usize> = select_b
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| matches!(e, BExpr::Window(id) if *id == spec_id).then_some(i))
-            .collect();
-        if out_cols.is_empty() {
-            continue;
-        }
         let mut parts: HashMap<Vec<u8>, Vec<usize>> = HashMap::new();
         for (i, src) in sources.iter().enumerate() {
             let pk: Vec<Value> = spec
@@ -806,27 +804,41 @@ fn apply_windows(
                             .ok_or_else(|| Error::Sql("internal error: window aggregate missing arg".into()))?;
                         let v = eval(arg, &sources[idx], &[])?;
                         if v.is_null() {
-                            if spec.kind == WindowKind::Sum {
+                            if run_cnt == 0 {
+                                Value::Null
+                            } else if spec.kind == WindowKind::Sum {
                                 if run_real {
                                     Value::Real(run_sum_real)
                                 } else {
                                     Value::Int(run_sum_int)
                                 }
-                            } else if run_cnt == 0 {
-                                Value::Null
                             } else {
                                 Value::Real(run_sum_real / run_cnt as f64)
                             }
                         } else {
                             match v {
                                 Value::Int(x) if !run_real => {
-                                    run_sum_int = run_sum_int.saturating_add(x);
-                                    run_cnt += 1;
-                                    if spec.kind == WindowKind::Sum {
-                                        Value::Int(run_sum_int)
-                                    } else {
-                                        run_sum_real = run_sum_int as f64;
-                                        Value::Real(run_sum_real / run_cnt as f64)
+                                    match run_sum_int.checked_add(x) {
+                                        Some(s) => {
+                                            run_sum_int = s;
+                                            run_cnt += 1;
+                                            if spec.kind == WindowKind::Sum {
+                                                Value::Int(run_sum_int)
+                                            } else {
+                                                run_sum_real = run_sum_int as f64;
+                                                Value::Real(run_sum_real / run_cnt as f64)
+                                            }
+                                        }
+                                        None => {
+                                            run_real = true;
+                                            run_sum_real = run_sum_int as f64 + x as f64;
+                                            run_cnt += 1;
+                                            if spec.kind == WindowKind::Sum {
+                                                Value::Real(run_sum_real)
+                                            } else {
+                                                Value::Real(run_sum_real / run_cnt as f64)
+                                            }
+                                        }
                                     }
                                 }
                                 other => {
@@ -849,13 +861,11 @@ fn apply_windows(
                         }
                     }
                 };
-                for c in &out_cols {
-                    rows[idx][*c] = val.clone();
-                }
+                win_vals[idx][spec_id] = val;
             }
         }
     }
-    Ok(())
+    Ok(win_vals)
 }
 
 fn apply_post_select(st: &SelectStmt, col_names: &[String], mut rows: Vec<Vec<Value>>) -> Result<Vec<Vec<Value>>> {
@@ -916,7 +926,7 @@ fn int_increment_delta(e: &BExpr, col: usize) -> Option<i64> {
         BExpr::Bin(BinOp::Sub, l, r) => {
             if matches!(l.as_ref(), BExpr::Col(p) if *p == col) {
                 if let BExpr::Lit(Value::Int(d)) = r.as_ref() {
-                    return Some(-*d);
+                    return d.checked_neg();
                 }
             }
             None
@@ -984,48 +994,72 @@ fn child_fk_matches(
     Ok(cv == pv)
 }
 
-fn parent_ref_columns_changed(
-    txn: &mut Txn,
-    parent: &TableDef,
-    old: &[Value],
-    new: &[Value],
-) -> Result<bool> {
-    for child_def in catalog::list_tables(txn)? {
-        for fk in &child_def.foreign_keys {
-            if fk.ref_table != parent.name {
-                continue;
-            }
-            for rc in &fk.ref_columns {
-                let p = parent.col_pos(rc).unwrap();
-                if old[p] != new[p] {
-                    return Ok(true);
-                }
-            }
-        }
-    }
-    Ok(false)
-}
-
-fn check_referencing_children(
+fn check_referencing_children_cached(
     txn: &mut Txn,
     parent: &TableDef,
     parent_row: &[Value],
+    inbound: &[(Arc<TableDef>, ForeignKeyDef)],
 ) -> Result<()> {
-    for child_def in catalog::list_tables(txn)? {
-        for fk in &child_def.foreign_keys {
-            if fk.ref_table != parent.name {
-                continue;
+    if inbound.is_empty() {
+        return Ok(());
+    }
+    for (child_def, fk) in inbound {
+        let mut parent_vals = Vec::with_capacity(fk.ref_columns.len());
+        for rc in &fk.ref_columns {
+            parent_vals.push(parent_row[parent.col_pos(rc).unwrap()].clone());
+        }
+        if parent_vals.iter().any(|v| v.is_null()) {
+            continue;
+        }
+        // Check if child has a supporting secondary index whose leading columns match fk.columns
+        let matching_idx = child_def
+            .indexes
+            .iter()
+            .find(|idx| idx.columns.len() >= fk.columns.len() && idx.columns[..fk.columns.len()] == fk.columns[..]);
+        if let Some(idx) = matching_idx {
+            let mut prefix = crate::catalog::TableDef::index_prefix(idx);
+            for v in &parent_vals {
+                encode_key_value(v, &mut prefix);
             }
-            let (lo, hi) = prefix_range(&child_def.row_prefix());
-            let rows: Vec<(Vec<u8>, Vec<u8>)> = txn.scan(lo, hi, false)?.collect::<Result<_>>()?;
-            for (_, v) in rows {
-                let crow = child_def.decode_value(&v)?;
-                if child_fk_matches(&child_def, fk, &crow, parent, parent_row)? {
-                    return Err(Error::Constraint(format!(
-                        "FOREIGN KEY constraint failed: cannot delete or update parent row in \"{}\" — referenced from \"{}\"",
-                        parent.name, child_def.name
-                    )));
+            let (lo, hi) = prefix_range(&prefix);
+            let mut sc = txn.scan(lo, hi, false)?;
+            while let Some(item) = sc.next() {
+                let (k, _) = item?;
+                let pk_enc = &k[k.len().saturating_sub(0)..]; // decode via child row check below
+                let _ = pk_enc;
+                if child_def.name == parent.name {
+                    let parent_pk = parent.pk_enc(parent_row);
+                    if k.len() >= parent_pk.len() && &k[k.len() - parent_pk.len()..] == &parent_pk[..] {
+                        continue;
+                    }
                 }
+                return Err(Error::Constraint(format!(
+                    "FOREIGN KEY constraint failed: cannot delete or update parent row in \"{}\" — referenced from \"{}\"",
+                    parent.name, child_def.name
+                )));
+            }
+            continue;
+        }
+        // Streaming unindexed scan with immediate short-circuit (no full-table .collect()).
+        let (lo, hi) = prefix_range(&child_def.row_prefix());
+        let parent_pk = if child_def.name == parent.name {
+            Some(parent.pk_enc(parent_row))
+        } else {
+            None
+        };
+        for item in txn.scan(lo, hi, false)? {
+            let (k, v) = item?;
+            if let Some(ref ppk) = parent_pk {
+                if k[child_def.row_prefix().len()..] == ppk[..] {
+                    continue;
+                }
+            }
+            let crow = child_def.decode_value(&v)?;
+            if child_fk_matches(child_def, fk, &crow, parent, parent_row)? {
+                return Err(Error::Constraint(format!(
+                    "FOREIGN KEY constraint failed: cannot delete or update parent row in \"{}\" — referenced from \"{}\"",
+                    parent.name, child_def.name
+                )));
             }
         }
     }
@@ -1073,9 +1107,79 @@ impl DbTxn {
     pub fn new(txn: Txn) -> Self {
         DbTxn {
             txn,
+            autocommit: false,
             tables: HashMap::new(),
+            all_tables: None,
+            inbound_fks: HashMap::new(),
             commutative: HashMap::new(),
+            fk_outbound_checks: Vec::new(),
         }
+    }
+
+    pub fn new_autocommit(txn: Txn) -> Self {
+        DbTxn {
+            txn,
+            autocommit: true,
+            tables: HashMap::new(),
+            all_tables: None,
+            inbound_fks: HashMap::new(),
+            commutative: HashMap::new(),
+            fk_outbound_checks: Vec::new(),
+        }
+    }
+
+    pub fn set_autocommit(&mut self, autocommit: bool) {
+        self.autocommit = autocommit;
+    }
+
+    fn invalidate_catalog_cache(&mut self) {
+        self.tables.clear();
+        self.all_tables = None;
+        self.inbound_fks.clear();
+    }
+
+    fn cached_inbound_fks(&mut self, parent_name: &str) -> Result<Vec<(Arc<TableDef>, ForeignKeyDef)>> {
+        if let Some(hit) = self.inbound_fks.get(parent_name) {
+            return Ok(hit.clone());
+        }
+        if self.all_tables.is_none() {
+            let list = catalog::list_tables(&mut self.txn)?
+                .into_iter()
+                .map(Arc::new)
+                .collect();
+            self.all_tables = Some(list);
+        }
+        let mut deps = Vec::new();
+        for t in self.all_tables.as_ref().unwrap() {
+            for fk in &t.foreign_keys {
+                if fk.ref_table == parent_name {
+                    deps.push((t.clone(), fk.clone()));
+                }
+            }
+        }
+        self.inbound_fks.insert(parent_name.to_string(), deps.clone());
+        Ok(deps)
+    }
+
+    fn record_outbound_fk_checks(&mut self, t: &TableDef, row: &[Value]) -> Result<()> {
+        if t.foreign_keys.is_empty() {
+            return Ok(());
+        }
+        for fk in &t.foreign_keys {
+            let vals = fk_values(t, row, fk)?;
+            if vals.iter().all(|v| v.is_null()) {
+                continue;
+            }
+            let parent = if fk.ref_table == t.name {
+                Arc::new(t.clone())
+            } else {
+                self.table(&fk.ref_table)?
+            };
+            if let Some(key) = catalog::fk_parent_lookup_key(&parent, fk, &vals)? {
+                self.fk_outbound_checks.push((t.name.clone(), key));
+            }
+        }
+        Ok(())
     }
 
     pub fn txn(&mut self) -> &mut Txn {
@@ -1083,25 +1187,61 @@ impl DbTxn {
     }
 
     pub fn commit(mut self) -> Result<CommitInfo> {
-        if !self.commutative.is_empty() {
-            let pending = std::mem::take(&mut self.commutative);
-            self.txn.on_commit(move |txn| {
+        let pending = std::mem::take(&mut self.commutative);
+        let fk_checks = std::mem::take(&mut self.fk_outbound_checks);
+        if !pending.is_empty() || !fk_checks.is_empty() {
+            self.txn.on_commit(move |txn, latest_ts| {
+                // Re-verify outbound FK parent keys against the latest committed state
+                // overlaid with this transaction's own writes (prevents SI orphan race).
+                for (child_name, key) in fk_checks {
+                    let exists = if let Some(w) = txn.get_pending_write(&key) {
+                        w.is_some()
+                    } else {
+                        txn.engine().read_at(&key, latest_ts)?.is_some()
+                    };
+                    if !exists {
+                        return Err(Error::Conflict(format!(
+                            "FOREIGN KEY parent row missing for \"{child_name}\""
+                        )));
+                    }
+                }
+                // Merge eligible autocommit integer deltas directly onto the latest row
+                // under the commit lock (zero spurious conflicts on concurrent inc()).
                 for (_, (t, _old, ops)) in pending {
                     let pk = t.pk_enc(&_old);
                     let rk = t.row_key(&pk);
-                    let vis = txn.engine().visible_ts();
-                    let cur = match txn.engine().read_at(&rk, vis)? {
+                    let cur = match txn.engine().read_at(&rk, latest_ts)? {
                         Some(b) => t.decode_value(&b)?,
-                        None => return Err(Error::NotFound(format!("row missing for {}", t.name))),
+                        None => {
+                            return Err(Error::Conflict(format!(
+                                "row on \"{}\" was deleted concurrently",
+                                t.name
+                            )));
+                        }
                     };
-                    if cur != _old {
-                        return Err(Error::Conflict(format!(
-                            "row on \"{}\" changed since this transaction read it",
-                            t.name
-                        )));
-                    }
                     let mut row = cur.clone();
-                    replay_commutative_ops(&t.name, &mut row, &ops, false)?;
+                    for (deltas, where_) in &ops {
+                        if let Some(w) = where_ {
+                            if eval(w, &row, &[])?.truthy() != Some(true) {
+                                return Err(Error::Conflict(format!(
+                                    "conditional update predicate no longer satisfied on \"{}\"",
+                                    t.name
+                                )));
+                            }
+                        }
+                        for (p, d) in deltas {
+                            let Value::Int(cur_val) = row[*p] else {
+                                return Err(Error::Conflict(format!(
+                                    "column type changed concurrently on \"{}\"",
+                                    t.name
+                                )));
+                            };
+                            let next_val = cur_val
+                                .checked_add(*d)
+                                .ok_or_else(|| Error::Invalid("integer overflow".into()))?;
+                            row[*p] = Value::Int(next_val);
+                        }
+                    }
                     check_row_foreign_keys(txn, &t, &row)?;
                     apply_row_update(txn, &t, &cur, &row)?;
                     txn.mark_commutative_key(rk);
@@ -1166,7 +1306,7 @@ impl DbTxn {
                 if_not_exists,
             } => {
                 catalog::create_index(&mut self.txn, table, index, *if_not_exists)?;
-                self.tables.clear();
+                self.invalidate_catalog_cache();
                 Ok(QueryResult::default())
             }
             Statement::DropIndex {
@@ -1175,12 +1315,12 @@ impl DbTxn {
                 if_exists,
             } => {
                 catalog::drop_index(&mut self.txn, name, table.as_deref(), *if_exists)?;
-                self.tables.clear();
+                self.invalidate_catalog_cache();
                 Ok(QueryResult::default())
             }
             Statement::AlterTable { table, action } => {
                 catalog::alter_table(&mut self.txn, table, action)?;
-                self.tables.clear();
+                self.invalidate_catalog_cache();
                 Ok(QueryResult::default())
             }
             Statement::CreateView {
@@ -1225,23 +1365,37 @@ impl DbTxn {
             return Err(Error::Sql("view expansion depth limit exceeded".into()));
         }
         if let Some(u) = &st.union {
+            let mut cte_map = parent_ctes.clone();
+            for cte in &st.with {
+                if references_outer_aliases(&cte.query, outer_scope) {
+                    return Err(Error::Sql("correlated subqueries are not supported".into()));
+                }
+                let qr = self.exec_select_impl(&cte.query, false, &cte_map, outer_scope, expanding_views, view_depth)?;
+                cte_map.insert(
+                    cte.name.clone(),
+                    Arc::new(SubqueryResult {
+                        columns: qr.columns,
+                        rows: Arc::new(qr.rows),
+                    }),
+                );
+            }
             let mut left = st.clone();
+            left.with.clear();
             left.union = None;
             left.order_by = vec![];
             left.limit = None;
             left.offset = None;
-            left.distinct = false;
             if explain {
                 let mut rows = vec![vec![Value::Text(format!(
                     "UNION{}",
                     if u.all { " ALL" } else { "" }
                 ))]];
                 rows.extend(
-                    self.exec_select_impl(&left, true, parent_ctes, outer_scope, expanding_views, view_depth)?
+                    self.exec_select_impl(&left, true, &cte_map, outer_scope, expanding_views, view_depth)?
                         .rows,
                 );
                 rows.extend(
-                    self.exec_select_impl(&u.right, true, parent_ctes, outer_scope, expanding_views, view_depth)?
+                    self.exec_select_impl(&u.right, true, &cte_map, outer_scope, expanding_views, view_depth)?
                         .rows,
                 );
                 if stmt_contains_window(st) {
@@ -1253,8 +1407,8 @@ impl DbTxn {
                     ..Default::default()
                 });
             }
-            let l = self.exec_select_impl(&left, false, parent_ctes, outer_scope, expanding_views, view_depth)?;
-            let r = self.exec_select_impl(&u.right, false, parent_ctes, outer_scope, expanding_views, view_depth)?;
+            let l = self.exec_select_impl(&left, false, &cte_map, outer_scope, expanding_views, view_depth)?;
+            let r = self.exec_select_impl(&u.right, false, &cte_map, outer_scope, expanding_views, view_depth)?;
             if l.columns.len() != r.columns.len() {
                 return Err(Error::Sql("UNION requires the same number of columns".into()));
             }
@@ -1282,15 +1436,12 @@ impl DbTxn {
                 cte.name.clone(),
                 Arc::new(SubqueryResult {
                     columns: qr.columns,
-                    rows: qr.rows,
+                    rows: Arc::new(qr.rows),
                 }),
             );
         }
 
         let mut scope: HashSet<String> = outer_scope.clone();
-        for c in &st.with {
-            scope.insert(c.name.clone());
-        }
 
         // sources
         let mut sources: Vec<Source> = vec![];
@@ -1335,7 +1486,7 @@ impl DbTxn {
                 }
                 SourceKind::Memory {
                     columns: mat.columns.clone(),
-                    rows: Arc::new(mat.rows.clone()),
+                    rows: Arc::clone(&mat.rows),
                     label: tr.name.clone(),
                 }
             } else if let Some(view) = catalog::load_view(&mut this.txn, &tr.name)? {
@@ -1343,7 +1494,9 @@ impl DbTxn {
                     return Err(Error::Sql(format!("view expansion cycle: \"{}\"", tr.name)));
                 }
                 expanding_views.insert(tr.name.clone());
-                let qr = this.exec_select_impl(&view.query, false, cte_map, scope, expanding_views, view_depth + 1)?;
+                let empty_ctes = HashMap::new();
+                let empty_scope = HashSet::new();
+                let qr = this.exec_select_impl(&view.query, false, &empty_ctes, &empty_scope, expanding_views, view_depth + 1)?;
                 expanding_views.remove(&tr.name);
                 let cols = qr.columns.clone();
                 for c in &cols {
@@ -1442,19 +1595,19 @@ impl DbTxn {
             || st.order_by.iter().any(|o| contains_agg(&o.expr));
 
         let subq_specs = collect_subqueries(st);
-        let mut subq_results: Vec<SubqueryResult> = vec![];
+        let mut subq_results: Vec<Arc<SubqueryResult>> = vec![];
         for sq in &subq_specs {
             if references_outer_aliases(sq, &scope) {
                 return Err(Error::Sql("correlated subqueries are not supported".into()));
             }
             let qr = self.exec_select_impl(sq, false, &cte_map, &scope, expanding_views, view_depth)?;
-            subq_results.push(SubqueryResult {
+            subq_results.push(Arc::new(SubqueryResult {
                 columns: qr.columns,
-                rows: qr.rows,
-            });
+                rows: Arc::new(qr.rows),
+            }));
         }
 
-        // bind
+        // bind (order must match `collect_subqueries`: joins.on, where, columns, group_by, having, order_by)
         let mut cx = BindCx::new(&layout);
         cx.subqueries = &subq_results;
         let mut on_b: Vec<BExpr> = vec![];
@@ -1465,17 +1618,23 @@ impl DbTxn {
             Some(w) => Some(bind(w, &mut cx)?),
             None => None,
         };
-        cx.aliases = items.clone();
+        cx.allow_aggs = agg_mode;
+        let select_b: Vec<BExpr> = items
+            .iter()
+            .map(|(_, e)| bind(e, &mut cx))
+            .collect::<Result<_>>()?;
+        cx.bound_aliases = items
+            .iter()
+            .zip(select_b.iter())
+            .map(|((name, _), be)| (name.clone(), be.clone()))
+            .collect();
+        cx.allow_aggs = false;
         let group_b: Vec<BExpr> = st
             .group_by
             .iter()
             .map(|g| bind(g, &mut cx))
             .collect::<Result<_>>()?;
         cx.allow_aggs = agg_mode;
-        let select_b: Vec<BExpr> = items
-            .iter()
-            .map(|(_, e)| bind(e, &mut cx))
-            .collect::<Result<_>>()?;
         let having_b = match &st.having {
             Some(h) => Some(bind(h, &mut cx)?),
             None => None,
@@ -1704,13 +1863,23 @@ impl DbTxn {
         }
 
         if has_window {
-            let mut rows: Vec<Vec<Value>> = out.iter().map(|(_, v)| v.clone()).collect();
-            apply_windows(&windows, &select_b, &raw_sources, &mut rows)?;
-            out = out
-                .into_iter()
-                .zip(rows)
-                .map(|((k, _), v)| (k, v))
-                .collect();
+            let win_vals = apply_windows(&windows, &raw_sources)?;
+            out = Vec::with_capacity(raw_sources.len());
+            for (src, wv) in raw_sources.iter().zip(win_vals.iter()) {
+                let vals: Vec<Value> = select_b
+                    .iter()
+                    .map(|e| eval_win(e, src, &[], wv))
+                    .collect::<Result<_>>()?;
+                let keys: Vec<Value> = if !order_b.is_empty() && need_sort {
+                    order_b
+                        .iter()
+                        .map(|(e, _)| eval_win(e, src, &[], wv))
+                        .collect::<Result<_>>()?
+                } else {
+                    vec![]
+                };
+                out.push((keys, vals));
+            }
         }
 
         if !order_b.is_empty() && (agg_mode || need_sort) {
@@ -1871,6 +2040,7 @@ impl DbTxn {
 
     fn write_new(&mut self, t: &TableDef, row: &[Value]) -> Result<()> {
         check_row_foreign_keys(&mut self.txn, t, row)?;
+        self.record_outbound_fk_checks(t, row)?;
         let pk = t.pk_enc(row);
         self.txn.put(&t.row_key(&pk), &t.encode_value(row))?;
         for idx in &t.indexes {
@@ -1895,7 +2065,8 @@ impl DbTxn {
     }
 
     fn remove_row(&mut self, t: &TableDef, row: &[Value]) -> Result<()> {
-        check_referencing_children(&mut self.txn, t, row)?;
+        let inbound = self.cached_inbound_fks(&t.name)?;
+        check_referencing_children_cached(&mut self.txn, t, row, &inbound)?;
         self.remove_row_without_fk_check(t, row)
     }
 
@@ -1928,19 +2099,34 @@ impl DbTxn {
 
     fn update_row(&mut self, t: &TableDef, old: &[Value], new: &[Value]) -> Result<()> {
         check_row_foreign_keys(&mut self.txn, t, new)?;
+        self.record_outbound_fk_checks(t, new)?;
         let old_pk = t.pk_enc(old);
         let new_pk = t.pk_enc(new);
-        let refs_changed = parent_ref_columns_changed(&mut self.txn, t, old, new)?;
+        let inbound = self.cached_inbound_fks(&t.name)?;
+        let refs_changed = inbound.iter().any(|(_, fk)| {
+            fk.ref_columns.iter().any(|rc| {
+                let p = t.col_pos(rc).unwrap();
+                old[p] != new[p]
+            })
+        });
         if old_pk != new_pk {
-            check_referencing_children(&mut self.txn, t, old)?;
+            check_referencing_children_cached(&mut self.txn, t, old, &inbound)?;
             self.remove_row_without_fk_check(t, old)?;
             if let Some((_, which, cols)) = self.find_conflict(t, new)? {
                 return Err(Self::unique_violation(t, &which, &cols));
             }
-            return self.write_new(t, new);
+            let pk = t.pk_enc(new);
+            self.txn.put(&t.row_key(&pk), &t.encode_value(new))?;
+            for idx in &t.indexes {
+                if idx.unique && !t.index_has_null(idx, new) {
+                    self.txn.put(&t.guard_key(idx, new), &pk)?;
+                }
+                self.txn.put(&t.index_key(idx, new, &pk), &pk)?;
+            }
+            return Ok(());
         }
         if refs_changed {
-            check_referencing_children(&mut self.txn, t, old)?;
+            check_referencing_children_cached(&mut self.txn, t, old, &inbound)?;
         }
         apply_row_update(&mut self.txn, t, old, new)
     }
@@ -2031,6 +2217,7 @@ impl DbTxn {
                         full[ap] = Value::Int(counter.fetch_add(1, AtomicOrdering::SeqCst));
                     }
                 }
+                self.txn.touch_auto_inc(t.id);
             }
             self.check_row(&t, &mut full)?;
             let conflict = self.find_conflict(&t, &full)?;
@@ -2093,12 +2280,37 @@ impl DbTxn {
         let rows = self.matching_rows(&t, st.where_.as_ref())?;
         let mut updated = vec![];
         let pk_cols: HashSet<usize> = t.pk_positions().into_iter().collect();
-        let commutative_ok = !sets.is_empty()
-            && sets
-                .iter()
-                .all(|(p, e)| int_increment_delta(e, *p).is_some() && !pk_cols.contains(p));
+        let inbound_fks = self.cached_inbound_fks(&t.name)?;
+        let indexed_cols: HashSet<usize> = t
+            .indexes
+            .iter()
+            .flat_map(|i| i.columns.iter().filter_map(|c| t.col_pos(c)))
+            .collect();
+        let fk_cols: HashSet<usize> = t
+            .foreign_keys
+            .iter()
+            .flat_map(|fk| fk.columns.iter().filter_map(|c| t.col_pos(c)))
+            .chain(
+                inbound_fks
+                    .iter()
+                    .flat_map(|(_, fk)| fk.ref_columns.iter().filter_map(|c| t.col_pos(c))),
+            )
+            .collect();
+        let commutative_ok = self.autocommit
+            && self.txn.isolation() == Isolation::Snapshot
+            && st.returning.is_none()
+            && !sets.is_empty()
+            && sets.iter().all(|(p, e)| {
+                int_increment_delta(e, *p).is_some()
+                    && t.columns[*p].ty == ColumnType::Int
+                    && !pk_cols.contains(p)
+                    && !indexed_cols.contains(p)
+                    && !fk_cols.contains(p)
+            });
         for old in rows {
-            if commutative_ok {
+            let row_commutative_ok = commutative_ok
+                && sets.iter().all(|(p, _)| matches!(old[*p], Value::Int(_)));
+            if row_commutative_ok {
                 let pk = t.pk_enc(&old);
                 let rk = t.row_key(&pk);
                 let mut new = old.clone();

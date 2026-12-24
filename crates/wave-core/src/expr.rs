@@ -86,6 +86,8 @@ pub enum Expr {
         negated: bool,
         #[serde(default)]
         ci: bool,
+        #[serde(default)]
+        escape: Option<Box<Expr>>,
     },
     Func {
         name: String,
@@ -168,7 +170,7 @@ pub enum BExpr {
     IsNull(Box<BExpr>, bool),
     In(Box<BExpr>, Vec<BExpr>, bool),
     Between(Box<BExpr>, Box<BExpr>, Box<BExpr>, bool),
-    Like(Box<BExpr>, Box<BExpr>, bool, bool),
+    Like(Box<BExpr>, Box<BExpr>, bool, bool, Option<Box<BExpr>>),
     Func(String, Vec<BExpr>),
     Case(Option<Box<BExpr>>, Vec<(BExpr, BExpr)>, Option<Box<BExpr>>),
     /// Reference to the n-th aggregate result of the current group.
@@ -222,22 +224,28 @@ impl Layout {
     }
 }
 
+pub const MAX_EXPR_DEPTH: usize = 256;
+pub const MAX_QUERY_DEPTH: usize = 64;
+
 pub struct BindCx<'a> {
     pub layout: &'a Layout,
     pub aggs: Vec<AggSpec>,
     pub allow_aggs: bool,
     /// Select-list aliases usable in ORDER BY / HAVING.
     pub aliases: Vec<(String, Expr)>,
+    /// Already-bound select-list aliases (avoids re-consuming subquery/window ids).
+    pub bound_aliases: Vec<(String, BExpr)>,
     /// Materialized subquery results indexed by id.
-    pub subqueries: &'a [SubqueryResult],
+    pub subqueries: &'a [Arc<SubqueryResult>],
     pub next_subquery: usize,
     pub windows: Vec<BoundWindowSpec>,
+    pub depth: usize,
 }
 
 #[derive(Clone, Debug)]
 pub struct SubqueryResult {
     pub columns: Vec<String>,
-    pub rows: Vec<Vec<Value>>,
+    pub rows: Arc<Vec<Vec<Value>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -255,9 +263,11 @@ impl<'a> BindCx<'a> {
             aggs: vec![],
             allow_aggs: false,
             aliases: vec![],
+            bound_aliases: vec![],
             subqueries: &[],
             next_subquery: 0,
             windows: vec![],
+            depth: 0,
         }
     }
 
@@ -301,9 +311,17 @@ fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
             walk_expr(lo, f);
             walk_expr(hi, f);
         }
-        Expr::Like { e, pattern, .. } => {
+        Expr::Like {
+            e,
+            pattern,
+            escape,
+            ..
+        } => {
             walk_expr(e, f);
             walk_expr(pattern, f);
+            if let Some(esc) = escape {
+                walk_expr(esc, f);
+            }
         }
         Expr::Func { args, .. } => {
             for a in args {
@@ -342,7 +360,10 @@ fn walk_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
                 walk_expr(&o.expr, f);
             }
         }
-        Expr::Subquery { .. } | Expr::InSubquery { .. } | Expr::Col { .. } | Expr::Lit { .. } => {}
+        Expr::InSubquery { e, .. } => {
+            walk_expr(e, f);
+        }
+        Expr::Subquery { .. } | Expr::Col { .. } | Expr::Lit { .. } => {}
     }
 }
 
@@ -384,6 +405,9 @@ pub fn contains_agg(e: &Expr) -> bool {
 /// True when the statement references a table alias defined outside its own `FROM`.
 pub fn references_outer_aliases(st: &SelectStmt, outer: &std::collections::HashSet<String>) -> bool {
     fn expr_hit(e: &Expr, outer: &std::collections::HashSet<String>) -> bool {
+        if outer.is_empty() {
+            return false;
+        }
         match e {
             Expr::Col { table: Some(t), .. } if outer.contains(t) => true,
             Expr::Bin { l, r, .. } => expr_hit(l, outer) || expr_hit(r, outer),
@@ -393,7 +417,16 @@ pub fn references_outer_aliases(st: &SelectStmt, outer: &std::collections::HashS
             Expr::Between { e, lo, hi, .. } => {
                 expr_hit(e, outer) || expr_hit(lo, outer) || expr_hit(hi, outer)
             }
-            Expr::Like { e, pattern, .. } => expr_hit(e, outer) || expr_hit(pattern, outer),
+            Expr::Like {
+                e,
+                pattern,
+                escape,
+                ..
+            } => {
+                expr_hit(e, outer)
+                    || expr_hit(pattern, outer)
+                    || escape.as_deref().map_or(false, |x| expr_hit(x, outer))
+            }
             Expr::Func { args, .. } => args.iter().any(|a| expr_hit(a, outer)),
             Expr::Case {
                 operand,
@@ -418,17 +451,42 @@ pub fn references_outer_aliases(st: &SelectStmt, outer: &std::collections::HashS
             _ => false,
         }
     }
-    let mut hit = st.where_.as_ref().map_or(false, |e| expr_hit(e, outer))
-        || st.group_by.iter().any(|g| expr_hit(g, outer))
-        || st.having.as_ref().map_or(false, |e| expr_hit(e, outer))
-        || st.order_by.iter().any(|o| expr_hit(&o.expr, outer))
+    if outer.is_empty() {
+        return false;
+    }
+    let mut local_outer = outer.clone();
+    if let Some(f) = &st.from {
+        let alias = f
+            .alias
+            .as_deref()
+            .unwrap_or(if f.name.is_empty() { "subquery" } else { &f.name });
+        local_outer.remove(alias);
+    }
+    for j in &st.joins {
+        let alias = j.table.alias.as_deref().unwrap_or(if j.table.name.is_empty() {
+            "subquery"
+        } else {
+            &j.table.name
+        });
+        local_outer.remove(alias);
+    }
+    let mut hit = st.where_.as_ref().map_or(false, |e| expr_hit(e, &local_outer))
+        || st.group_by.iter().any(|g| expr_hit(g, &local_outer))
+        || st.having.as_ref().map_or(false, |e| expr_hit(e, &local_outer))
+        || st.order_by.iter().any(|o| expr_hit(&o.expr, &local_outer))
         || st.columns.iter().any(|c| match c {
-            crate::stmt::SelectItem::Expr { expr, .. } => expr_hit(expr, outer),
+            crate::stmt::SelectItem::Expr { expr, .. } => expr_hit(expr, &local_outer),
             _ => false,
         })
-        || st.joins.iter().any(|j| expr_hit(&j.on, outer))
+        || st.joins.iter().any(|j| expr_hit(&j.on, &local_outer))
         || st.from.as_ref().map_or(false, |f| {
             f.subquery
+                .as_deref()
+                .map_or(false, |q| references_outer_aliases(q, outer))
+        })
+        || st.joins.iter().any(|j| {
+            j.table
+                .subquery
                 .as_deref()
                 .map_or(false, |q| references_outer_aliases(q, outer))
         })
@@ -448,13 +506,13 @@ pub fn collect_subqueries(st: &SelectStmt) -> Vec<SelectStmt> {
     if let Some(w) = &st.where_ {
         walk_subqueries_in_expr(w, &mut take);
     }
-    for g in &st.group_by {
-        walk_subqueries_in_expr(g, &mut take);
-    }
     for c in &st.columns {
         if let crate::stmt::SelectItem::Expr { expr, .. } = c {
             walk_subqueries_in_expr(expr, &mut take);
         }
+    }
+    for g in &st.group_by {
+        walk_subqueries_in_expr(g, &mut take);
     }
     if let Some(h) = &st.having {
         walk_subqueries_in_expr(h, &mut take);
@@ -521,12 +579,56 @@ pub fn stmt_contains_agg(st: &SelectStmt) -> bool {
         || st.joins.iter().any(|j| contains_agg(&j.on))
 }
 
+pub fn contains_agg_or_window(e: &BExpr) -> bool {
+    match e {
+        BExpr::Agg(_) | BExpr::Window(_) => true,
+        BExpr::Bin(_, l, r) => contains_agg_or_window(l) || contains_agg_or_window(r),
+        BExpr::Not(x) | BExpr::Neg(x) | BExpr::IsNull(x, _) => contains_agg_or_window(x),
+        BExpr::In(x, list, _) => contains_agg_or_window(x) || list.iter().any(contains_agg_or_window),
+        BExpr::InSubquery(x, _, _) => contains_agg_or_window(x),
+        BExpr::Between(a, b, c, _) => {
+            contains_agg_or_window(a) || contains_agg_or_window(b) || contains_agg_or_window(c)
+        }
+        BExpr::Like(a, b, _, _, esc) => {
+            contains_agg_or_window(a)
+                || contains_agg_or_window(b)
+                || esc.as_deref().map_or(false, contains_agg_or_window)
+        }
+        BExpr::Func(_, args) => args.iter().any(contains_agg_or_window),
+        BExpr::Case(o, w, el) => {
+            o.as_deref().map_or(false, contains_agg_or_window)
+                || w.iter()
+                    .any(|(a, b)| contains_agg_or_window(a) || contains_agg_or_window(b))
+                || el.as_deref().map_or(false, contains_agg_or_window)
+        }
+        BExpr::Col(_) | BExpr::Lit(_) | BExpr::SubqueryScalar(_) => false,
+    }
+}
+
 pub fn bind(e: &Expr, cx: &mut BindCx) -> Result<BExpr> {
+    if cx.depth > MAX_EXPR_DEPTH {
+        return Err(Error::Sql("expression nesting limit exceeded".into()));
+    }
+    cx.depth += 1;
+    let res = bind_inner(e, cx);
+    cx.depth -= 1;
+    res
+}
+
+fn bind_inner(e: &Expr, cx: &mut BindCx) -> Result<BExpr> {
     Ok(match e {
         Expr::Col { table, name } => {
             if table.is_none() {
                 // alias reference (only if no real column of that name)
                 if cx.layout.resolve(None, name).is_err() {
+                    if let Some((_, bound)) = cx.bound_aliases.iter().find(|(a, _)| a == name) {
+                        if !cx.allow_aggs && contains_agg_or_window(bound) {
+                            return Err(Error::Sql(format!(
+                                "aggregate or window function alias \"{name}\" is not allowed here"
+                            )));
+                        }
+                        return Ok(bound.clone());
+                    }
                     if let Some((_, aliased)) = cx.aliases.iter().find(|(a, _)| a == name).cloned() {
                         let saved = std::mem::take(&mut cx.aliases);
                         let r = bind(&aliased, cx);
@@ -558,11 +660,16 @@ pub fn bind(e: &Expr, cx: &mut BindCx) -> Result<BExpr> {
             pattern,
             negated,
             ci,
+            escape,
         } => BExpr::Like(
             Box::new(bind(e, cx)?),
             Box::new(bind(pattern, cx)?),
             *negated,
             *ci,
+            match escape {
+                Some(esc) => Some(Box::new(bind(esc, cx)?)),
+                None => None,
+            },
         ),
         Expr::Func {
             name,
@@ -626,15 +733,12 @@ pub fn bind(e: &Expr, cx: &mut BindCx) -> Result<BExpr> {
         ),
         Expr::Subquery { .. } => {
             let id = cx.take_subquery_id()?;
-            BExpr::SubqueryScalar(Arc::new(cx.subqueries[id].clone()))
+            BExpr::SubqueryScalar(Arc::clone(&cx.subqueries[id]))
         }
         Expr::InSubquery { e, negated, .. } => {
             let id = cx.take_subquery_id()?;
-            BExpr::InSubquery(
-                Box::new(bind(e, cx)?),
-                Arc::new(cx.subqueries[id].clone()),
-                *negated,
-            )
+            let sq = Arc::clone(&cx.subqueries[id]);
+            BExpr::InSubquery(Box::new(bind(e, cx)?), sq, *negated)
         }
         Expr::Window {
             kind,
@@ -680,7 +784,11 @@ pub fn refs_col_ge(e: &BExpr, from: usize) -> bool {
         BExpr::Between(a, b, c, _) => {
             refs_col_ge(a, from) || refs_col_ge(b, from) || refs_col_ge(c, from)
         }
-        BExpr::Like(a, b, _, _) => refs_col_ge(a, from) || refs_col_ge(b, from),
+        BExpr::Like(a, b, _, _, esc) => {
+            refs_col_ge(a, from)
+                || refs_col_ge(b, from)
+                || esc.as_deref().map_or(false, |x| refs_col_ge(x, from))
+        }
         BExpr::Func(_, a) => a.iter().any(|x| refs_col_ge(x, from)),
         BExpr::Case(o, w, e) => {
             o.as_deref().map_or(false, |x| refs_col_ge(x, from))
@@ -694,12 +802,15 @@ pub fn refs_col_ge(e: &BExpr, from: usize) -> bool {
 }
 
 pub fn split_conjuncts<'a>(e: &'a BExpr, out: &mut Vec<&'a BExpr>) {
-    match e {
-        BExpr::Bin(BinOp::And, l, r) => {
-            split_conjuncts(l, out);
-            split_conjuncts(r, out);
+    let mut stack = vec![e];
+    while let Some(cur) = stack.pop() {
+        match cur {
+            BExpr::Bin(BinOp::And, l, r) => {
+                stack.push(r);
+                stack.push(l);
+            }
+            other => out.push(other),
         }
-        other => out.push(other),
     }
 }
 
@@ -715,12 +826,16 @@ fn bool_val(b: Option<bool>) -> Value {
 }
 
 pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
+    eval_win(e, row, aggs, &[])
+}
+
+pub fn eval_win(e: &BExpr, row: &[Value], aggs: &[Value], wins: &[Value]) -> Result<Value> {
     Ok(match e {
         BExpr::Col(i) => row.get(*i).cloned().unwrap_or(Value::Null),
         BExpr::Lit(v) => v.clone(),
         BExpr::Agg(i) => aggs.get(*i).cloned().unwrap_or(Value::Null),
-        BExpr::Not(x) => bool_val(eval(x, row, aggs)?.truthy().map(|b| !b)),
-        BExpr::Neg(x) => match eval(x, row, aggs)? {
+        BExpr::Not(x) => bool_val(eval_win(x, row, aggs, wins)?.truthy().map(|b| !b)),
+        BExpr::Neg(x) => match eval_win(x, row, aggs, wins)? {
             Value::Int(i) => Value::Int(
                 i.checked_neg()
                     .ok_or_else(|| Error::Sql("integer overflow".into()))?,
@@ -729,13 +844,13 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
             Value::Null => Value::Null,
             v => return Err(Error::Sql(format!("cannot negate {}", v.type_name()))),
         },
-        BExpr::IsNull(x, neg) => Value::Bool(eval(x, row, aggs)?.is_null() != *neg),
+        BExpr::IsNull(x, neg) => Value::Bool(eval_win(x, row, aggs, wins)?.is_null() != *neg),
         BExpr::Bin(BinOp::And, l, r) => {
-            let a = eval(l, row, aggs)?.truthy();
+            let a = eval_win(l, row, aggs, wins)?.truthy();
             if a == Some(false) {
                 return Ok(Value::Bool(false));
             }
-            let b = eval(r, row, aggs)?.truthy();
+            let b = eval_win(r, row, aggs, wins)?.truthy();
             match (a, b) {
                 (_, Some(false)) => Value::Bool(false),
                 (Some(true), Some(true)) => Value::Bool(true),
@@ -743,26 +858,30 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
             }
         }
         BExpr::Bin(BinOp::Or, l, r) => {
-            let a = eval(l, row, aggs)?.truthy();
+            let a = eval_win(l, row, aggs, wins)?.truthy();
             if a == Some(true) {
                 return Ok(Value::Bool(true));
             }
-            let b = eval(r, row, aggs)?.truthy();
+            let b = eval_win(r, row, aggs, wins)?.truthy();
             match (a, b) {
                 (_, Some(true)) => Value::Bool(true),
                 (Some(false), Some(false)) => Value::Bool(false),
                 _ => Value::Null,
             }
         }
-        BExpr::Bin(op, l, r) => binop(*op, eval(l, row, aggs)?, eval(r, row, aggs)?)?,
+        BExpr::Bin(op, l, r) => binop(
+            *op,
+            eval_win(l, row, aggs, wins)?,
+            eval_win(r, row, aggs, wins)?,
+        )?,
         BExpr::In(x, list, neg) => {
-            let v = eval(x, row, aggs)?;
+            let v = eval_win(x, row, aggs, wins)?;
             if v.is_null() {
                 return Ok(Value::Null);
             }
             let mut saw_null = false;
             for item in list {
-                let iv = eval(item, row, aggs)?;
+                let iv = eval_win(item, row, aggs, wins)?;
                 match sql_cmp(&v, &iv) {
                     Some(Ordering::Equal) => return Ok(Value::Bool(!*neg)),
                     None if iv.is_null() => saw_null = true,
@@ -776,9 +895,9 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
             }
         }
         BExpr::Between(x, lo, hi, neg) => {
-            let v = eval(x, row, aggs)?;
-            let l = eval(lo, row, aggs)?;
-            let h = eval(hi, row, aggs)?;
+            let v = eval_win(x, row, aggs, wins)?;
+            let l = eval_win(lo, row, aggs, wins)?;
+            let h = eval_win(hi, row, aggs, wins)?;
             match (sql_cmp(&v, &l), sql_cmp(&v, &h)) {
                 (Some(a), Some(b)) => {
                     Value::Bool((a != Ordering::Less && b != Ordering::Greater) != *neg)
@@ -786,17 +905,30 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
                 _ => Value::Null,
             }
         }
-        BExpr::Like(x, p, neg, ci) => {
-            let v = eval(x, row, aggs)?;
-            let pat = eval(p, row, aggs)?;
+        BExpr::Like(x, p, neg, ci, esc) => {
+            let v = eval_win(x, row, aggs, wins)?;
+            let pat = eval_win(p, row, aggs, wins)?;
+            let esc_char = match esc {
+                Some(esc_expr) => match eval_win(esc_expr, row, aggs, wins)? {
+                    Value::Null => return Ok(Value::Null),
+                    Value::Text(es) => {
+                        let mut chars = es.chars();
+                        let Some(c) = chars.next() else {
+                            return Err(Error::Sql("ESCAPE string must be one character".into()));
+                        };
+                        if chars.next().is_some() {
+                            return Err(Error::Sql("ESCAPE string must be one character".into()));
+                        }
+                        Some(c)
+                    }
+                    _ => return Err(Error::Sql("ESCAPE requires a text operand".into())),
+                },
+                None => None,
+            };
             match (&v, &pat) {
                 (Value::Null, _) | (_, Value::Null) => Value::Null,
                 (Value::Text(s), Value::Text(p)) => {
-                    let m = if *ci {
-                        like_match(&s.to_lowercase(), &p.to_lowercase())
-                    } else {
-                        like_match(s, p)
-                    };
+                    let m = like_match_escape(s, p, esc_char, *ci)?;
                     Value::Bool(m != *neg)
                 }
                 _ => return Err(Error::Sql("LIKE requires text operands".into())),
@@ -804,28 +936,28 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
         }
         BExpr::Case(operand, whens, else_) => {
             let op = match operand {
-                Some(o) => Some(eval(o, row, aggs)?),
+                Some(o) => Some(eval_win(o, row, aggs, wins)?),
                 None => None,
             };
             for (cond, res) in whens {
-                let c = eval(cond, row, aggs)?;
+                let c = eval_win(cond, row, aggs, wins)?;
                 let hit = match &op {
                     Some(o) => sql_cmp(o, &c) == Some(Ordering::Equal),
                     None => c.truthy() == Some(true),
                 };
                 if hit {
-                    return eval(res, row, aggs);
+                    return eval_win(res, row, aggs, wins);
                 }
             }
             match else_ {
-                Some(e) => eval(e, row, aggs)?,
+                Some(e) => eval_win(e, row, aggs, wins)?,
                 None => Value::Null,
             }
         }
         BExpr::Func(name, args) => {
             let vals: Vec<Value> = args
                 .iter()
-                .map(|a| eval(a, row, aggs))
+                .map(|a| eval_win(a, row, aggs, wins))
                 .collect::<Result<_>>()?;
             call_func(name, vals)?
         }
@@ -840,12 +972,12 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
             }
         }
         BExpr::InSubquery(e, sq, neg) => {
-            let v = eval(e, row, aggs)?;
+            let v = eval_win(e, row, aggs, wins)?;
             if v.is_null() {
                 return Ok(Value::Null);
             }
             let mut saw_null = false;
-            for r in &sq.rows {
+            for r in sq.rows.iter() {
                 let iv = r.first().cloned().unwrap_or(Value::Null);
                 match sql_cmp(&v, &iv) {
                     Some(Ordering::Equal) => return Ok(Value::Bool(!*neg)),
@@ -859,7 +991,7 @@ pub fn eval(e: &BExpr, row: &[Value], aggs: &[Value]) -> Result<Value> {
                 Value::Bool(*neg)
             }
         }
-        BExpr::Window(_) => Value::Null,
+        BExpr::Window(id) => wins.get(*id).cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -869,19 +1001,18 @@ fn binop(op: BinOp, a: Value, b: Value) -> Result<Value> {
         return Ok(Value::Null);
     }
     Ok(match op {
-        Eq | Ne | Lt | Le | Gt | Ge => {
-            let o = sql_cmp(&a, &b);
-            Value::Bool(match (op, o) {
-                (Eq, Some(o)) => o == Ordering::Equal,
-                (Ne, Some(o)) => o != Ordering::Equal,
-                (Lt, Some(o)) => o == Ordering::Less,
-                (Le, Some(o)) => o != Ordering::Greater,
-                (Gt, Some(o)) => o == Ordering::Greater,
-                (Ge, Some(o)) => o != Ordering::Less,
-                (Ne, None) => false,
-                _ => false,
-            })
-        }
+        Eq | Ne | Lt | Le | Gt | Ge => match sql_cmp(&a, &b) {
+            None => Value::Null,
+            Some(o) => Value::Bool(match op {
+                Eq => o == Ordering::Equal,
+                Ne => o != Ordering::Equal,
+                Lt => o == Ordering::Less,
+                Le => o != Ordering::Greater,
+                Gt => o == Ordering::Greater,
+                Ge => o != Ordering::Less,
+                _ => unreachable!(),
+            }),
+        },
         Add | Sub | Mul | Div | Mod => match (&a, &b) {
             (Value::Int(x), Value::Int(y)) => match op {
                 Add => x.checked_add(*y).map(Value::Int).unwrap_or(Value::Real(*x as f64 + *y as f64)),
@@ -933,42 +1064,74 @@ fn binop(op: BinOp, a: Value, b: Value) -> Result<Value> {
     })
 }
 
-pub fn like_match(s: &str, pat: &str) -> bool {
-    if !pat.contains('%') {
-        let sc: Vec<char> = s.chars().collect();
-        let pc: Vec<char> = pat.chars().collect();
-        if sc.len() != pc.len() {
-            return false;
+/// Zero-allocation two-pointer greedy LIKE/ILIKE matcher with optional ESCAPE character.
+pub fn like_match_escape(s: &str, pat: &str, escape: Option<char>, ci: bool) -> Result<bool> {
+    #[inline]
+    fn char_eq(a: char, b: char, ci: bool) -> bool {
+        if !ci || a == b {
+            return a == b;
         }
-        return sc
-            .iter()
-            .zip(pc.iter())
-            .all(|(a, b)| *b == '_' || a == b);
-    }
-    let s: Vec<char> = s.chars().collect();
-    let p: Vec<char> = pat.chars().collect();
-    let (m, n) = (s.len(), p.len());
-    let mut dp = vec![false; n + 1];
-    dp[n] = true;
-    for j in (0..n).rev() {
-        if p[j] == '%' {
-            dp[j] = dp[j + 1];
+        if a.is_ascii() && b.is_ascii() {
+            return a.eq_ignore_ascii_case(&b);
         }
+        a.to_lowercase().eq(b.to_lowercase())
     }
-    for i in (0..m).rev() {
-        let mut next = vec![false; n + 1];
-        for j in (0..n).rev() {
-            if p[j] == '%' {
-                next[j] = next[j + 1] || dp[j];
-            } else if p[j] == '_' {
-                next[j] = if i + 1 <= m { dp[j + 1] } else { false };
-            } else {
-                next[j] = i + 1 <= m && s[i] == p[j] && dp[j + 1];
+
+    let mut s_rest = s;
+    let mut p_rest = pat;
+    let mut star_p: Option<&str> = None;
+    let mut star_s: &str = s;
+
+    loop {
+        if let Some(pc) = p_rest.chars().next() {
+            if Some(pc) == escape {
+                let after_esc = &p_rest[pc.len_utf8()..];
+                let Some(lit) = after_esc.chars().next() else {
+                    return Err(Error::Sql("LIKE pattern must not end with escape character".into()));
+                };
+                if let Some(sc) = s_rest.chars().next() {
+                    if char_eq(sc, lit, ci) {
+                        s_rest = &s_rest[sc.len_utf8()..];
+                        p_rest = &after_esc[lit.len_utf8()..];
+                        continue;
+                    }
+                }
+            } else if pc == '%' {
+                star_p = Some(&p_rest[pc.len_utf8()..]);
+                star_s = s_rest;
+                p_rest = &p_rest[pc.len_utf8()..];
+                continue;
+            } else if pc == '_' {
+                if let Some(sc) = s_rest.chars().next() {
+                    s_rest = &s_rest[sc.len_utf8()..];
+                    p_rest = &p_rest[pc.len_utf8()..];
+                    continue;
+                }
+            } else if let Some(sc) = s_rest.chars().next() {
+                if char_eq(sc, pc, ci) {
+                    s_rest = &s_rest[sc.len_utf8()..];
+                    p_rest = &p_rest[pc.len_utf8()..];
+                    continue;
+                }
+            }
+        } else if s_rest.is_empty() {
+            return Ok(true);
+        }
+
+        if let Some(sp) = star_p {
+            if let Some(sc) = star_s.chars().next() {
+                star_s = &star_s[sc.len_utf8()..];
+                s_rest = star_s;
+                p_rest = sp;
+                continue;
             }
         }
-        dp = next;
+        return Ok(false);
     }
-    dp[0]
+}
+
+pub fn like_match(s: &str, pat: &str) -> bool {
+    like_match_escape(s, pat, None, false).unwrap_or(false)
 }
 
 fn text_arg(v: &Value, f: &str) -> Result<String> {
@@ -1023,7 +1186,7 @@ fn call_func(name: &str, a: Vec<Value>) -> Result<Value> {
             let Some(x) = a[0].as_f64() else {
                 return Ok(Value::Null);
             };
-            let digits = a.get(1).and_then(|d| d.as_i64()).unwrap_or(0);
+            let digits = a.get(1).and_then(|d| d.as_i64()).unwrap_or(0).clamp(-308, 308);
             let m = 10f64.powi(digits as i32);
             let r = match name {
                 "round" => (x * m).round() / m,
@@ -1031,7 +1194,10 @@ fn call_func(name: &str, a: Vec<Value>) -> Result<Value> {
                 _ => (x * m).ceil() / m,
             };
             if digits == 0 {
-                Value::Int(r as i64)
+                match crate::value::f64_trunc_to_i64(r) {
+                    Some(i) => Value::Int(i),
+                    None => Value::Real(r),
+                }
             } else {
                 Value::Real(r)
             }
@@ -1057,13 +1223,13 @@ fn call_func(name: &str, a: Vec<Value>) -> Result<Value> {
             if a.len() < 2 || a.len() > 3 {
                 return Err(Error::Sql("substr() takes 2-3 arguments".into()));
             }
-            if a[0].is_null() {
+            if a[0].is_null() || a[1].is_null() || a.get(2).is_some_and(|v| v.is_null()) {
                 return Ok(Value::Null);
             }
             let s: Vec<char> = text_arg(&a[0], name)?.chars().collect();
-            let start = (a[1].as_i64().unwrap_or(1) - 1).max(0) as usize;
+            let start = a[1].as_i64().unwrap_or(1).saturating_sub(1).max(0) as usize;
             let len = a.get(2).and_then(|l| l.as_i64()).map(|l| l.max(0) as usize);
-            let end = len.map_or(s.len(), |l| (start + l).min(s.len()));
+            let end = len.map_or(s.len(), |l| start.saturating_add(l).min(s.len()));
             Value::Text(if start >= s.len() {
                 String::new()
             } else {
@@ -1094,13 +1260,24 @@ fn call_func(name: &str, a: Vec<Value>) -> Result<Value> {
             };
             match (&a[0], ty) {
                 (Value::Int(_) | Value::Real(_) | Value::Bool(_), ColumnType::Text) => Value::Text(a[0].display()),
-                (Value::Real(f), ColumnType::Int) => Value::Int(*f as i64),
-                (Value::Text(s), ColumnType::Int) => Value::Int(
-                    s.trim()
-                        .parse::<i64>()
-                        .or_else(|_| s.trim().parse::<f64>().map(|f| f as i64))
-                        .map_err(|_| Error::Sql(format!("cannot cast '{s}' to int")))?,
+                (Value::Real(f), ColumnType::Int) => Value::Int(
+                    crate::value::f64_trunc_to_i64(*f)
+                        .ok_or_else(|| Error::Sql(format!("integer overflow in CAST({f} AS INT)")))?,
                 ),
+                (Value::Text(s), ColumnType::Int) => {
+                    let t = s.trim();
+                    let i = match t.parse::<i64>() {
+                        Ok(i) => i,
+                        Err(_) => {
+                            let f = t
+                                .parse::<f64>()
+                                .map_err(|_| Error::Sql(format!("cannot cast '{s}' to int")))?;
+                            crate::value::f64_trunc_to_i64(f)
+                                .ok_or_else(|| Error::Sql(format!("cannot cast '{s}' to int")))?
+                        }
+                    };
+                    Value::Int(i)
+                }
                 (v, ty) => ty.coerce(v.clone()).map_err(|e| Error::Sql(e.to_string()))?,
             }
         }

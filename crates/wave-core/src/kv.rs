@@ -138,12 +138,14 @@ struct CommitState {
     next_ts: u64,
     last_write: BTreeMap<Vec<u8>, u64>,
     log: VecDeque<(u64, Vec<u8>)>,
+    persisted_ai: HashMap<u32, i64>,
 }
 
 #[derive(Default)]
 struct SyncState {
     synced_seq: u64,
     syncing: bool,
+    pending: VecDeque<(u64, u64)>,
 }
 
 pub struct Engine {
@@ -207,6 +209,7 @@ impl Engine {
                 next_ts: last_ts + 1,
                 last_write: BTreeMap::new(),
                 log: VecDeque::new(),
+                persisted_ai: HashMap::new(),
             }),
             active: Mutex::new(BTreeMap::new()),
             sync: Mutex::new(SyncState::default()),
@@ -223,12 +226,19 @@ impl Engine {
         let p = path.as_ref();
         std::fs::create_dir_all(p)?;
         let canon = std::fs::canonicalize(p)?;
+        let existing = {
+            let mut reg = REGISTRY.lock();
+            let map = reg.get_or_insert_with(HashMap::new);
+            map.retain(|_, w| w.strong_count() > 0);
+            map.get(&canon).and_then(|w| w.upgrade())
+        };
+        if let Some(e) = existing {
+            return Ok(e);
+        }
         let mut reg = REGISTRY.lock();
         let map = reg.get_or_insert_with(HashMap::new);
-        if let Some(w) = map.get(&canon) {
-            if let Some(e) = w.upgrade() {
-                return Ok(e);
-            }
+        if let Some(e) = map.get(&canon).and_then(|w| w.upgrade()) {
+            return Ok(e);
         }
         let e = Engine::open(&canon, opts)?;
         map.insert(canon, Arc::downgrade(&e));
@@ -294,24 +304,16 @@ impl Engine {
         Ok(())
     }
 
-    fn bump_commit_count(&self) -> Result<()> {
-        self.counters.commits.fetch_add(1, Ordering::Relaxed);
-        self.persist_cumulative_stats()
-    }
-
-    fn bump_conflict_count(&self) -> Result<()> {
+    fn bump_conflict_count(&self) {
         self.counters.conflicts.fetch_add(1, Ordering::Relaxed);
-        self.persist_cumulative_stats()
     }
 
-    fn bump_rollback_count(&self) -> Result<()> {
+    fn bump_rollback_count(&self) {
         self.counters.rollbacks.fetch_add(1, Ordering::Relaxed);
-        self.persist_cumulative_stats()
     }
 
-    fn bump_sync_count(&self) -> Result<()> {
+    fn bump_sync_count(&self) {
         self.counters.syncs.fetch_add(1, Ordering::Relaxed);
-        self.persist_cumulative_stats()
     }
 
     pub fn begin(self: &Arc<Self>, iso: Isolation) -> Txn {
@@ -329,8 +331,11 @@ impl Engine {
             read_keys: Vec::new(),
             read_ranges: Vec::new(),
             commutative_keys: HashSet::new(),
+            touched_ai: Vec::new(),
+            savepoint_undo: Vec::new(),
             pre_commit: None,
             done: false,
+            appended: false,
         }
     }
 
@@ -429,8 +434,21 @@ impl Engine {
             st.syncing = false;
             if res.is_ok() {
                 st.synced_seq = st.synced_seq.max(target);
-                let _cs = self.commit.lock();
-                let _ = self.bump_sync_count();
+                let mut advance_ts = 0u64;
+                while let Some(&(pseq, pts)) = st.pending.front() {
+                    if pseq > target {
+                        break;
+                    }
+                    st.pending.pop_front();
+                    if pts > advance_ts {
+                        advance_ts = pts;
+                    }
+                }
+                if advance_ts > 0 {
+                    let _a = self.active.lock();
+                    self.visible_ts.fetch_max(advance_ts, Ordering::Release);
+                }
+                self.bump_sync_count();
             }
             self.sync_cv.notify_all();
             res?;
@@ -440,6 +458,9 @@ impl Engine {
 
     /// Force all committed data to disk.
     pub fn flush(&self) -> Result<()> {
+        if !self.opts.temporary {
+            let _ = self.persist_cumulative_stats();
+        }
         self.db.persist(PersistMode::SyncAll)?;
         Ok(())
     }
@@ -475,12 +496,9 @@ impl Engine {
                 kept_visible = true;
                 // newest version at/below the watermark: only removable if it is a tombstone
                 // and nothing older remains needed (older ones are dropped below).
-                if v.first() == Some(&0) {
-                    batch.remove(&self.data, k.to_vec());
-                    removed += 1;
-                    pending += 1;
+                if v.first() != Some(&0) {
+                    continue;
                 }
-                continue;
             }
             batch.remove(&self.data, k.to_vec());
             removed += 1;
@@ -490,7 +508,9 @@ impl Engine {
                 pending = 0;
             }
         }
-        batch.commit()?;
+        if pending > 0 {
+            batch.commit()?;
+        }
         Ok(removed)
     }
 
@@ -514,17 +534,25 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        if let Some(map) = REGISTRY.lock().as_mut() {
+            if map.get(&self.path).is_some_and(|w| w.strong_count() == 0) {
+                map.remove(&self.path);
+            }
+        }
         if !self.opts.temporary {
+            let mut batch = self.db.batch();
+            batch.insert(
+                &self.meta,
+                META_STATS_KEY.to_vec(),
+                self.cumulative_stats_bytes().to_vec(),
+            );
             let aux = self.aux.lock();
-            if !aux.is_empty() {
-                let mut batch = self.db.batch();
-                for (id, counter) in aux.iter() {
-                    let v = counter.load(Ordering::Relaxed);
-                    batch.insert(&self.meta, ai_meta_key(*id), v.to_be_bytes().to_vec());
-                }
-                let _ = batch.commit();
+            for (id, counter) in aux.iter() {
+                let v = counter.load(Ordering::Relaxed);
+                batch.insert(&self.meta, ai_meta_key(*id), v.to_be_bytes().to_vec());
             }
             drop(aux);
+            let _ = batch.commit();
             let _ = self.db.persist(PersistMode::SyncAll);
         }
     }
@@ -759,31 +787,23 @@ impl Iterator for Scan {
             if self.buf_head.is_none() {
                 self.buf_head = self.buf.next();
             }
-            // surface storage errors immediately
-            if let Some(Err(_)) = self.base.peek() {
+            let Some((bk, _)) = self.buf_head.as_ref() else {
                 return self.base.next();
-            }
-            let base_key = match self.base.peek() {
-                Some(Ok((k, _))) => Some(k.clone()),
-                _ => None,
             };
-            match (&self.buf_head, base_key) {
-                (None, None) => return None,
-                (None, Some(_)) => return self.base.next(),
-                (Some(_), None) => {
+            // surface storage errors immediately without cloning the key
+            let ord = match self.base.peek() {
+                Some(Err(_)) => return self.base.next(),
+                Some(Ok((sk, _))) => Some(bk.as_slice().cmp(sk.as_slice())),
+                None => None,
+            };
+            match ord {
+                None => {
                     let (k, v) = self.buf_head.take().unwrap();
                     if let Some(v) = v {
                         return Some(Ok((k, v)));
                     }
-                    continue;
                 }
-                (Some((bk, _)), Some(sk)) => {
-                    let ord = bk.as_slice().cmp(sk.as_slice());
-                    let buf_first = if self.reverse {
-                        ord == std::cmp::Ordering::Greater
-                    } else {
-                        ord == std::cmp::Ordering::Less
-                    };
+                Some(ord) => {
                     if ord == std::cmp::Ordering::Equal {
                         self.base.next();
                         let (k, v) = self.buf_head.take().unwrap();
@@ -792,6 +812,11 @@ impl Iterator for Scan {
                         }
                         continue;
                     }
+                    let buf_first = if self.reverse {
+                        ord == std::cmp::Ordering::Greater
+                    } else {
+                        ord == std::cmp::Ordering::Less
+                    };
                     if buf_first {
                         let (k, v) = self.buf_head.take().unwrap();
                         if let Some(v) = v {
@@ -825,8 +850,19 @@ pub struct Txn {
     read_ranges: Vec<(KeyBound, KeyBound)>,
     /// Row keys merged under the commit lock (skip write-write validation).
     commutative_keys: HashSet<Vec<u8>>,
-    pre_commit: Option<Box<dyn FnOnce(&mut Txn) -> Result<()> + Send>>,
+    /// Auto-increment table ids touched in this transaction (persisted on commit).
+    touched_ai: Vec<u32>,
+    /// Undo log stack for statement-level savepoints.
+    savepoint_undo: Vec<SavepointFrame>,
+    pre_commit: Option<Box<dyn FnOnce(&mut Txn, u64) -> Result<()> + Send>>,
     done: bool,
+    appended: bool,
+}
+
+struct SavepointFrame {
+    writes: Vec<(Vec<u8>, Option<Option<Vec<u8>>>)>,
+    touched_ai_len: usize,
+    commutative_keys_len: Vec<Vec<u8>>,
 }
 
 impl Txn {
@@ -842,13 +878,67 @@ impl Txn {
         self.writes.is_empty() && self.pre_commit.is_none()
     }
 
-    /// Runs inside the commit mutex immediately before validation (e.g. commutative row merges).
-    pub fn on_commit(&mut self, f: impl FnOnce(&mut Txn) -> Result<()> + Send + 'static) {
+    /// Runs inside the commit mutex immediately before validation (e.g. commutative row merges
+    /// or commit-time FK validation). Receives the latest appended timestamp (`cs.next_ts - 1`).
+    pub fn on_commit(&mut self, f: impl FnOnce(&mut Txn, u64) -> Result<()> + Send + 'static) {
         self.pre_commit = Some(Box::new(f));
     }
 
+    pub fn touch_auto_inc(&mut self, table_id: u32) {
+        if !self.touched_ai.contains(&table_id) {
+            self.touched_ai.push(table_id);
+        }
+    }
+
+    pub fn savepoint(&mut self) -> usize {
+        self.savepoint_undo.push(SavepointFrame {
+            writes: Vec::new(),
+            touched_ai_len: self.touched_ai.len(),
+            commutative_keys_len: Vec::new(),
+        });
+        self.savepoint_undo.len() - 1
+    }
+
+    pub fn release_savepoint(&mut self, sp: usize) {
+        if sp < self.savepoint_undo.len() {
+            let frames: Vec<_> = self.savepoint_undo.drain(sp..).collect();
+            if let Some(parent) = self.savepoint_undo.last_mut() {
+                for f in frames {
+                    parent.writes.extend(f.writes);
+                    parent.commutative_keys_len.extend(f.commutative_keys_len);
+                }
+            }
+        }
+    }
+
+    pub fn rollback_savepoint(&mut self, sp: usize) {
+        if sp < self.savepoint_undo.len() {
+            let frames: Vec<_> = self.savepoint_undo.drain(sp..).collect();
+            for f in frames.into_iter().rev() {
+                for (k, prev) in f.writes.into_iter().rev() {
+                    match prev {
+                        Some(v) => {
+                            self.writes.insert(k, v);
+                        }
+                        None => {
+                            self.writes.remove(&k);
+                        }
+                    }
+                }
+                for ck in f.commutative_keys_len {
+                    self.commutative_keys.remove(&ck);
+                }
+                self.touched_ai.truncate(f.touched_ai_len);
+            }
+        }
+    }
+
     pub fn mark_commutative_key(&mut self, key: Vec<u8>) {
-        self.commutative_keys.insert(key);
+        if self.commutative_keys.insert(key.clone()) {
+            if let Some(frame) = self.savepoint_undo.last_mut() {
+                frame.commutative_keys_len.push(key);
+            }
+        }
     }
 
     pub fn write_count(&self) -> usize {
@@ -878,15 +968,25 @@ impl Txn {
         self.engine.read_at(key, self.start_ts)
     }
 
+    pub fn get_pending_write(&self, key: &[u8]) -> Option<&Option<Vec<u8>>> {
+        self.writes.get(key)
+    }
+
     pub fn put(&mut self, key: &[u8], value: &[u8]) -> Result<()> {
         self.check_open()?;
-        self.writes.insert(key.to_vec(), Some(value.to_vec()));
+        let prev = self.writes.insert(key.to_vec(), Some(value.to_vec()));
+        if let Some(frame) = self.savepoint_undo.last_mut() {
+            frame.writes.push((key.to_vec(), prev));
+        }
         Ok(())
     }
 
     pub fn delete(&mut self, key: &[u8]) -> Result<()> {
         self.check_open()?;
-        self.writes.insert(key.to_vec(), None);
+        let prev = self.writes.insert(key.to_vec(), None);
+        if let Some(frame) = self.savepoint_undo.last_mut() {
+            frame.writes.push((key.to_vec(), prev));
+        }
         Ok(())
     }
 
@@ -929,9 +1029,8 @@ impl Txn {
         if !self.done {
             self.done = true;
             self.engine.unregister(self.start_ts);
-            if !committed {
-                let _cs = self.engine.commit.lock();
-                let _ = self.engine.bump_rollback_count();
+            if !committed && !self.appended {
+                self.engine.bump_rollback_count();
             }
         }
     }
@@ -946,16 +1045,29 @@ impl Txn {
 
     fn commit_inner(&mut self) -> Result<CommitInfo> {
         let eng = self.engine.clone();
+        // Fast path for read-only transactions: avoid commit lock, EnterGuard, and WAL writes.
+        if self.is_read_only() {
+            eng.counters.commits.fetch_add(1, Ordering::Relaxed);
+            return Ok(CommitInfo {
+                commit_ts: self.start_ts,
+                keys_written: 0,
+            });
+        }
         let sync_mode = eng.opts.durability == Durability::Sync;
         let entering = EnterGuard::new(sync_mode.then_some(&eng.entering));
         let (commit_ts, seq) = {
             let mut cs = eng.commit.lock();
+            let latest_ts = cs.next_ts.saturating_sub(1);
             if let Some(f) = self.pre_commit.take() {
-                f(self)?;
+                if let Err(e) = f(self, latest_ts) {
+                    if matches!(e, Error::Conflict(_)) {
+                        eng.bump_conflict_count();
+                    }
+                    return Err(e);
+                }
             }
             if self.writes.is_empty() {
                 eng.counters.commits.fetch_add(1, Ordering::Relaxed);
-                let _ = eng.persist_cumulative_stats();
                 return Ok(CommitInfo {
                     commit_ts: self.start_ts,
                     keys_written: 0,
@@ -968,7 +1080,7 @@ impl Txn {
                 }
                 if let Some(&ts) = cs.last_write.get(k) {
                     if ts > self.start_ts {
-                        eng.bump_conflict_count()?;
+                        eng.bump_conflict_count();
                         return Err(Error::Conflict(format!(
                             "write-write conflict on key {}",
                             show_key(k)
@@ -980,7 +1092,7 @@ impl Txn {
                 for k in &self.read_keys {
                     if let Some(&ts) = cs.last_write.get(k) {
                         if ts > self.start_ts {
-                            eng.bump_conflict_count()?;
+                            eng.bump_conflict_count();
                             return Err(Error::Conflict(format!(
                                 "read-write conflict on key {}",
                                 show_key(k)
@@ -997,7 +1109,7 @@ impl Txn {
                         .range::<Vec<u8>, _>((lo.clone(), hi.clone()))
                         .find(|&(_, &ts)| ts > self.start_ts)
                     {
-                        eng.bump_conflict_count()?;
+                        eng.bump_conflict_count();
                         return Err(Error::Conflict(format!(
                             "range read conflict near key {}",
                             show_key(k)
@@ -1020,6 +1132,20 @@ impl Txn {
                     None => batch.insert(&eng.data, vk, vec![0u8]),
                 }
             }
+            // Persist any touched auto-increment counters monotonically & atomically.
+            if !eng.opts.temporary && !self.touched_ai.is_empty() {
+                let aux = eng.aux.lock();
+                for &tid in &self.touched_ai {
+                    if let Some(counter) = aux.get(&tid) {
+                        let cur = counter.load(Ordering::Acquire);
+                        let prev = cs.persisted_ai.get(&tid).copied().unwrap_or(i64::MIN);
+                        if cur > prev {
+                            batch.insert(&eng.meta, ai_meta_key(tid), cur.to_be_bytes().to_vec());
+                            cs.persisted_ai.insert(tid, cur);
+                        }
+                    }
+                }
+            }
             eng.counters.commits.fetch_add(1, Ordering::Relaxed);
             batch.insert(
                 &eng.meta,
@@ -1032,27 +1158,47 @@ impl Txn {
                 eng.counters.commits.fetch_sub(1, Ordering::Relaxed);
             }
             result?;
+            self.appended = true;
             cs.next_ts = ts + 1;
             for k in self.writes.keys() {
                 cs.last_write.insert(k.clone(), ts);
                 cs.log.push_back((ts, k.clone()));
             }
-            // --- prune the recent-writes log ---
-            let wm = {
-                let a = eng.active.lock();
-                a.keys().next().copied().unwrap_or(ts)
-            };
-            while let Some((t, _)) = cs.log.front() {
-                if *t > wm {
-                    break;
+            let seq = eng.commit_seq.fetch_add(1, Ordering::AcqRel) + 1;
+            if sync_mode {
+                // Defer visible_ts advancement until wait_durable confirms fsync succeeded.
+                eng.sync.lock().pending.push_back((seq, ts));
+                let wm = {
+                    let a = eng.active.lock();
+                    a.keys().next().copied().unwrap_or(ts)
                 }
-                let (t, k) = cs.log.pop_front().unwrap();
-                if cs.last_write.get(&k) == Some(&t) {
-                    cs.last_write.remove(&k);
+                .min(eng.visible_ts.load(Ordering::Acquire));
+                while let Some((t, _)) = cs.log.front() {
+                    if *t > wm {
+                        break;
+                    }
+                    let (t, k) = cs.log.pop_front().unwrap();
+                    if cs.last_write.get(&k) == Some(&t) {
+                        cs.last_write.remove(&k);
+                    }
+                }
+            } else {
+                // Publish visible_ts under active.lock() before computing pruning watermark.
+                let wm = {
+                    let a = eng.active.lock();
+                    eng.visible_ts.store(ts, Ordering::Release);
+                    a.keys().next().copied().unwrap_or(ts)
+                };
+                while let Some((t, _)) = cs.log.front() {
+                    if *t > wm {
+                        break;
+                    }
+                    let (t, k) = cs.log.pop_front().unwrap();
+                    if cs.last_write.get(&k) == Some(&t) {
+                        cs.last_write.remove(&k);
+                    }
                 }
             }
-            eng.visible_ts.store(ts, Ordering::Release);
-            let seq = eng.commit_seq.fetch_add(1, Ordering::AcqRel) + 1;
             (ts, seq)
         };
         drop(entering);

@@ -241,7 +241,12 @@ function cliSessionPath(url: string): string {
 function sessionFromSetCookie(header: string | null): string | undefined {
   if (!header) return undefined;
   const m = /(?:^|,)\s*wave_session=([^;]+)/i.exec(header);
-  return m ? decodeURIComponent(m[1]!) : undefined;
+  if (!m) return undefined;
+  try {
+    return decodeURIComponent(m[1]!);
+  } catch {
+    return undefined;
+  }
 }
 
 async function loginRemoteToken(base: string, password: string): Promise<string> {
@@ -258,24 +263,35 @@ async function loginRemoteToken(base: string, password: string): Promise<string>
   return token;
 }
 
+function isTokenExpired(token: string): boolean {
+  const dot = token.lastIndexOf(".");
+  if (dot <= 0) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(token.slice(0, dot), "base64url").toString("utf8")) as { exp?: number };
+    return typeof payload.exp === "number" && payload.exp <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
 async function resolveRemoteToken(base: string, flags: Record<string, string | true>): Promise<string | undefined> {
   if (typeof flags.token === "string") return flags.token;
-  if (process.env.WAVE_SERVE_TOKEN) return process.env.WAVE_SERVE_TOKEN;
   const canonical = canonicalRemoteBase(base);
   const cache = cliSessionPath(base);
-  if (existsSync(cache)) {
-    try {
-      const j = JSON.parse(readFileSync(cache, "utf8")) as { token?: string; url?: string };
-      if (j.token && j.url === canonical) return j.token;
-    } catch {
-      /* ignore */
-    }
-  }
   if (typeof flags.password === "string") {
     const token = await loginRemoteToken(base, flags.password);
     mkdirSync(dirname(cache), { recursive: true });
     writeFileSync(cache, JSON.stringify({ token, url: canonical }), { mode: 0o600 });
     return token;
+  }
+  if (process.env.WAVE_SERVE_TOKEN) return process.env.WAVE_SERVE_TOKEN;
+  if (existsSync(cache)) {
+    try {
+      const j = JSON.parse(readFileSync(cache, "utf8")) as { token?: string; url?: string };
+      if (j.token && j.url === canonical && !isTokenExpired(j.token)) return j.token;
+    } catch {
+      /* ignore */
+    }
   }
   return undefined;
 }

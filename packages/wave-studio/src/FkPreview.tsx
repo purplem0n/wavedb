@@ -10,10 +10,14 @@ type SectionState =
   | { status: "ok"; result: QueryResult; total?: number }
   | { status: "error"; message: string };
 
-const cache = new Map<string, SectionState>();
+const MAX_CACHE_ENTRIES = 128;
+const CACHE_TTL_MS = 30_000;
+const cache = new Map<string, { state: SectionState; expiresAt: number }>();
+const inFlight = new Map<string, Promise<SectionState>>();
 
 export function clearFkPreviewCache() {
   cache.clear();
+  inFlight.clear();
 }
 
 function cacheKey(rel: FkRelationPreview): string {
@@ -22,24 +26,42 @@ function cacheKey(rel: FkRelationPreview): string {
 
 async function loadSection(rel: FkRelationPreview): Promise<SectionState> {
   const key = cacheKey(rel);
+  const now = Date.now();
   const hit = cache.get(key);
-  if (hit && hit.status !== "loading") return hit;
-
-  try {
-    const result = await api.sql(rel.sql);
-    let total: number | undefined;
-    if (rel.countSql) {
-      const c = await api.sql(rel.countSql);
-      total = Number(c.rows[0]?.[0] ?? result.rows.length);
-    }
-    const state: SectionState = { status: "ok", result, total };
-    cache.set(key, state);
-    return state;
-  } catch (e) {
-    const state: SectionState = { status: "error", message: (e as Error).message };
-    cache.set(key, state);
-    return state;
+  if (hit && hit.expiresAt > now) {
+    // LRU promote
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit.state;
   }
+  if (hit) cache.delete(key);
+
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+
+  const task = (async (): Promise<SectionState> => {
+    try {
+      const result = await api.sql(rel.sql);
+      let total: number | undefined;
+      if (rel.countSql) {
+        const c = await api.sql(rel.countSql);
+        total = Number(c.rows[0]?.[0] ?? result.rows.length);
+      }
+      const state: SectionState = { status: "ok", result, total };
+      if (cache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+      cache.set(key, { state, expiresAt: Date.now() + CACHE_TTL_MS });
+      return state;
+    } catch (e) {
+      return { status: "error", message: (e as Error).message };
+    } finally {
+      inFlight.delete(key);
+    }
+  })();
+  inFlight.set(key, task);
+  return task;
 }
 
 export function FkPreviewLayer({
@@ -60,8 +82,8 @@ export function FkPreviewLayer({
     relations.forEach((rel, i) => {
       const key = cacheKey(rel);
       const cached = cache.get(key);
-      if (cached && cached.status !== "loading") {
-        setSections((s) => ({ ...s, [i]: cached }));
+      if (cached && cached.expiresAt > Date.now() && cached.state.status !== "loading") {
+        setSections((s) => ({ ...s, [i]: cached.state }));
         return;
       }
       setSections((s) => ({ ...s, [i]: { status: "loading" } }));

@@ -20,6 +20,7 @@ export interface ColumnConfig {
   unique: boolean;
   autoIncrement: boolean;
   index: boolean;
+  bigintMode?: boolean;
   default?: DefaultSpec;
   references?: () => ColumnExpression<any, any>;
 }
@@ -79,6 +80,17 @@ const col = <T>(kind: ColumnKind, name?: string) =>
   new ColumnBuilder<T>({ kind, name, notNull: false, primaryKey: false, unique: false, autoIncrement: false, index: false });
 
 export const int = (name?: string) => col<number>("int", name);
+export const bigint = (name?: string) =>
+  new ColumnBuilder<bigint>({
+    kind: "int",
+    name,
+    notNull: false,
+    primaryKey: false,
+    unique: false,
+    autoIncrement: false,
+    index: false,
+    bigintMode: true,
+  });
 export const real = (name?: string) => col<number>("real", name);
 export const text = (name?: string) => col<string>("text", name);
 export const bool = (name?: string) => col<boolean>("bool", name);

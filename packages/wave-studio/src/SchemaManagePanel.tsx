@@ -21,6 +21,7 @@ export function SchemaManagePanel({
   const [addName, setAddName] = useState("");
   const [addType, setAddType] = useState<ColumnTypeName>("text");
   const [addNullable, setAddNullable] = useState(true);
+  const [addDefault, setAddDefault] = useState("");
   const [dropCol, setDropCol] = useState(table.columns[0]?.name ?? "");
   const [deleteConfirm, setDeleteConfirm] = useState("");
 
@@ -60,11 +61,27 @@ export function SchemaManagePanel({
             <input type="checkbox" checked={addNullable} onChange={(e) => setAddNullable(e.target.checked)} />
             Nullable
           </label>
+          <input
+            value={addDefault}
+            onChange={(e) => setAddDefault(e.target.value)}
+            placeholder={addNullable ? "default (optional)" : "default (required)"}
+            spellCheck={false}
+          />
           <button
             type="button"
             className="btn-secondary"
-            disabled={busy || !addName.trim()}
-            onClick={() => void run(() => addColumnSql(table.name, addName, addType, addNullable))}
+            disabled={busy || !addName.trim() || (!addNullable && addType !== "text" && !addDefault.trim())}
+            onClick={() =>
+              void run(() =>
+                addColumnSql(
+                  table.name,
+                  addName,
+                  addType,
+                  addNullable,
+                  !addNullable || addDefault.length > 0 ? addDefault : undefined,
+                ),
+              )
+            }
           >
             Add
           </button>

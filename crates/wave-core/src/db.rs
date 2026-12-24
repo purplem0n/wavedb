@@ -109,12 +109,59 @@ impl Db {
         }
     }
 
+    /// Execute one statement in its own transaction (single attempt, no retry sleep).
+    pub fn execute_once(&self, stmt: &Statement) -> Result<QueryResult> {
+        let started = std::time::Instant::now();
+        match stmt {
+            Statement::Begin | Statement::Commit | Statement::Rollback => Err(Error::Sql(
+                "transaction control must be in one BEGIN … COMMIT/ROLLBACK request or use the transaction API".into(),
+            )),
+            other => {
+                let mut tx = DbTxn::new_autocommit(self.engine.begin(Isolation::Snapshot));
+                let out = tx.execute(other)?;
+                tx.commit()?;
+                Ok(out.with_duration(started))
+            }
+        }
+    }
+
+    /// Execute one SQL string in its own transaction (single attempt for autocommit, no retry sleep).
+    pub fn execute_sql_once(&self, sql: &str, params: &[crate::value::Value]) -> Result<QueryResult> {
+        let started = std::time::Instant::now();
+        let stmts = crate::sql::parse_sql(sql, params)?;
+        if stmts.is_empty() {
+            return Ok(QueryResult::default().with_duration(started));
+        }
+        if stmts.len() == 1 {
+            return self.execute_once(&stmts[0]);
+        }
+        if !is_transaction_script(&stmts) {
+            return Err(Error::Sql(
+                "only one SQL statement per request (or BEGIN … COMMIT/ROLLBACK in one request)".into(),
+            ));
+        }
+        let mut tx = self.begin(Isolation::Snapshot);
+        let mut last = QueryResult::default();
+        for s in &stmts[1..stmts.len() - 1] {
+            last = tx.execute(s)?;
+        }
+        if matches!(stmts.last(), Some(Statement::Commit)) {
+            tx.commit()?;
+        } else {
+            tx.rollback();
+        }
+        Ok(last.with_duration(started))
+    }
+
     fn execute_autocommit(&self, stmt: &Statement) -> Result<QueryResult> {
         match stmt {
             Statement::Begin | Statement::Commit | Statement::Rollback => Err(Error::Sql(
                 "transaction control must be in one BEGIN … COMMIT/ROLLBACK request or use the transaction API".into(),
             )),
-            other => self.retry(Isolation::Snapshot, |tx| tx.execute(other)),
+            other => self.retry(Isolation::Snapshot, |tx| {
+                tx.set_autocommit(true);
+                tx.execute(other)
+            }),
         }
     }
 
@@ -172,17 +219,25 @@ impl DbTxn {
 
     pub fn execute_sql(&mut self, sql: &str, params: &[crate::value::Value]) -> Result<QueryResult> {
         let stmts = crate::sql::parse_sql(sql, params)?;
-        if stmts.len() > 1 && !is_transaction_script(&stmts) {
+        if stmts.is_empty() {
+            return Ok(QueryResult::default());
+        }
+        if is_transaction_script(&stmts)
+            || stmts.iter().any(|s| {
+                matches!(
+                    s,
+                    Statement::Begin | Statement::Commit | Statement::Rollback
+                )
+            })
+        {
+            return Err(Error::Sql(
+                "BEGIN/COMMIT/ROLLBACK in an open transaction are not supported (use db.execute_sql)".into(),
+            ));
+        }
+        if stmts.len() > 1 {
             return Err(Error::Sql(
                 "only one SQL statement per request (or BEGIN … COMMIT/ROLLBACK in one request)".into(),
             ));
-        }
-        if is_transaction_script(&stmts) {
-            let mut last = QueryResult::default();
-            for s in &stmts[1..stmts.len() - 1] {
-                last = self.execute(s)?;
-            }
-            return Ok(last);
         }
         self.execute_all(&stmts)
     }

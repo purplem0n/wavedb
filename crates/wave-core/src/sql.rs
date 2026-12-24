@@ -330,9 +330,14 @@ fn conv_set_expr(body: &a::SetExpr, cx: &mut Cx) -> Result<SelectStmt> {
                 a::SetQuantifier::All | a::SetQuantifier::AllByName
             );
             let mut left_st = conv_set_expr(left, cx)?;
-            left_st.union = Some(UnionOp {
+            let right_st = conv_set_expr(right, cx)?;
+            let mut tail = &mut left_st;
+            while let Some(ref mut u) = tail.union {
+                tail = &mut u.right;
+            }
+            tail.union = Some(UnionOp {
                 all,
-                right: Box::new(conv_set_expr(right, cx)?),
+                right: Box::new(right_st),
             });
             Ok(left_st)
         }
@@ -665,7 +670,27 @@ fn func(name: &str, args: Vec<Expr>) -> Expr {
     }
 }
 
+fn conv_escape_char(esc: &Option<Box<a::Expr>>, cx: &mut Cx) -> Result<Option<Box<Expr>>> {
+    match esc {
+        None => Ok(None),
+        Some(e) => Ok(Some(Box::new(conv_expr(e, cx)?))),
+    }
+}
+
+fn conv_expr_depth(e: &a::Expr, cx: &mut Cx, depth: usize) -> Result<Expr> {
+    if depth > crate::expr::MAX_EXPR_DEPTH {
+        return Err(Error::Sql("expression nesting limit exceeded".into()));
+    }
+    let _ = depth;
+    conv_expr_inner(e, cx, depth)
+}
+
 fn conv_expr(e: &a::Expr, cx: &mut Cx) -> Result<Expr> {
+    conv_expr_depth(e, cx, 0)
+}
+
+fn conv_expr_inner(e: &a::Expr, cx: &mut Cx, depth: usize) -> Result<Expr> {
+    let conv_expr = |x: &a::Expr, cx: &mut Cx| conv_expr_depth(x, cx, depth + 1);
     use a::BinaryOperator as B;
     Ok(match e {
         a::Expr::Identifier(i) => Expr::Col {
@@ -765,23 +790,27 @@ fn conv_expr(e: &a::Expr, cx: &mut Cx) -> Result<Expr> {
             negated,
             expr,
             pattern,
+            escape_char,
             ..
         } => Expr::Like {
             e: Box::new(conv_expr(expr, cx)?),
             pattern: Box::new(conv_expr(pattern, cx)?),
             negated: *negated,
             ci: false,
+            escape: conv_escape_char(escape_char, cx)?,
         },
         a::Expr::ILike {
             negated,
             expr,
             pattern,
+            escape_char,
             ..
         } => Expr::Like {
             e: Box::new(conv_expr(expr, cx)?),
             pattern: Box::new(conv_expr(pattern, cx)?),
             negated: *negated,
             ci: true,
+            escape: conv_escape_char(escape_char, cx)?,
         },
         a::Expr::Cast { expr, data_type, .. } => func(
             "cast",

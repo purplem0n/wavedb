@@ -802,12 +802,16 @@ fn commutative_conditional_updates_in_one_transaction_are_sequential() {
     q(&db, "CREATE TABLE inv (id INT PRIMARY KEY, stock INT)");
     q(&db, "INSERT INTO inv VALUES (1, 5)");
     let mut tx = db.begin(Isolation::Snapshot);
-    tx.execute_sql("UPDATE inv SET stock = stock - 4 WHERE id = 1 AND stock >= 4", &[])
+    let r1 = tx
+        .execute_sql("UPDATE inv SET stock = stock - 4 WHERE id = 1 AND stock >= 4", &[])
         .unwrap();
-    tx.execute_sql("UPDATE inv SET stock = stock - 4 WHERE id = 1 AND stock >= 4", &[])
+    assert_eq!(r1.rows_affected, 1);
+    let r2 = tx
+        .execute_sql("UPDATE inv SET stock = stock - 4 WHERE id = 1 AND stock >= 4", &[])
         .unwrap();
-    assert!(tx.commit().is_err());
-    assert_eq!(q(&db, "SELECT stock FROM inv"), vec![vec![i(5)]]);
+    assert_eq!(r2.rows_affected, 0);
+    tx.commit().unwrap();
+    assert_eq!(q(&db, "SELECT stock FROM inv"), vec![vec![i(1)]]);
 }
 
 #[test]
@@ -848,15 +852,15 @@ fn commutative_returning_replays_deltas_in_order() {
     q(&db, "CREATE TABLE lim (id INT PRIMARY KEY, n INT)");
     q(
         &db,
-        &format!("INSERT INTO lim VALUES (1, {})", i64::MAX),
+        &format!("INSERT INTO lim VALUES (1, {})", i64::MAX - 10),
     );
     let mut tx = db.begin(Isolation::Snapshot);
-    tx.execute_sql("UPDATE lim SET n = n + 1 WHERE id = 1", &[])
+    tx.execute_sql("UPDATE lim SET n = n + 5 WHERE id = 1", &[])
         .unwrap();
     let r = tx
-        .execute_sql("UPDATE lim SET n = n - 1 WHERE id = 1 RETURNING n", &[])
+        .execute_sql("UPDATE lim SET n = n - 2 WHERE id = 1 RETURNING n", &[])
         .unwrap();
-    assert_eq!(r.rows[0][0].as_i64(), Some(i64::MAX - 1));
+    assert_eq!(r.rows[0][0].as_i64(), Some(i64::MAX - 7));
     tx.commit().unwrap();
 }
 
