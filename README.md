@@ -36,8 +36,6 @@ const one = await db.query.users.findFirst({ where: { email: "ada@example.com" }
 
 The npm scope is `@purplemon` (the unscoped name `wavedb` is a different package).
 
-### npm registry
-
 ```bash
 npm install @purplemon/wavedb
 # bun add @purplemon/wavedb
@@ -53,16 +51,13 @@ wave studio ./data.wave
 
 Or without a global install: `npx @purplemon/wave-cli studio ./data.wave`
 
-For HTTP `serve()` / `connect()` in Node, import from `@purplemon/wavedb/server`.
-
 ### Studio + API in your Hono app
 
 One process opens the database; your routes use the in-process `db`, while Studio and the Wave HTTP API mount on the same server. Today: **Hono** via `waveHost().hono()`. More framework handlers (Express, Elysia, etc.) are coming soon.
 
 ```ts
 import { Hono } from "hono";
-import { wave } from "@purplemon/wavedb";
-import { waveHost } from "@purplemon/wavedb/server";
+import { wave, waveHost } from "@purplemon/wavedb";
 import { schema } from "./schema";
 
 const db = await wave({ schema });
@@ -103,38 +98,6 @@ await connect("http://localhost:3000" + host.connectPath, {
 ```
 
 Full example: [examples/hono-marketplace](examples/hono-marketplace). Upgrading from older releases: [docs/migrations.md](docs/migrations.md).
-
-### GitHub (no npm registry)
-
-Install the library from this repo (compiles TypeScript on install; downloads the native `.node` from [GitHub Releases](https://github.com/purplem0n/wavedb/releases) matching the package version):
-
-```bash
-npm install 'github:purplem0n/wavedb#path:packages/wavedb'
-# pin a tag: github:purplem0n/wavedb#v0.1.0&path:packages/wavedb
-```
-
-```bash
-bun add 'github:purplem0n/wavedb#path:packages/wavedb'
-pnpm add 'github:purplem0n/wavedb#path:packages/wavedb'
-```
-
-CLI from GitHub (the CLI lists `@purplemon/wavedb` on npm — add an **override** so it resolves to the same GitHub path):
-
-Add to `package.json`:
-
-```json
-{
-  "dependencies": {
-    "@purplemon/wavedb": "github:purplem0n/wavedb#v0.1.0&path:packages/wavedb",
-    "@purplemon/wave-cli": "github:purplem0n/wavedb#v0.1.0&path:packages/wave-cli"
-  },
-  "overrides": {
-    "@purplemon/wavedb": "github:purplem0n/wavedb#v0.1.0&path:packages/wavedb"
-  }
-}
-```
-
-On Linux / Docker / CI, set `WAVE_NATIVE_REQUIRED=1` during install so a missing release asset fails the build (see deploy guide).
 
 ## Deploy
 

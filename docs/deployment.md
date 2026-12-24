@@ -4,17 +4,11 @@ WaveDB is an **embedded native database** with a **persistent on-disk directory*
 
 ## Install
 
-Node ≥ 20 or Bun ≥ 1.1. Registry and GitHub install commands: [README — Install](../README.md#install).
+Node ≥ 20 or Bun ≥ 1.1. Install commands: [README — Install](../README.md#install).
 
 ```bash
 npm install @purplemon/wavedb
 npm install -g @purplemon/wave-cli   # optional: `wave serve`, `wave studio`, …
-```
-
-Without the npm registry:
-
-```bash
-npm install 'github:purplem0n/wavedb#path:packages/wavedb'
 ```
 
 Prebuilt native addons are fetched from [GitHub Releases](https://github.com/purplem0n/wavedb/releases) matching the package version (`postinstall` on `@purplemon/wavedb`). If startup fails with “native addon not found”, ensure a release tag exists with `wave.<platform>-<arch>.node` assets, set `WAVE_NATIVE_PATH`, or build from the monorepo with `bun run build:native`.

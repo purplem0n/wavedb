@@ -70,5 +70,13 @@ export {
 } from "./db.ts";
 export type { SchemaOp, TableDefJson } from "./migrate.ts";
 export { SelectBuilder, InsertBuilder, UpdateBuilder, DeleteBuilder, type ExecResult, type RawResult, type Executor } from "./query.ts";
-export { serve, type ServeOptions, type WaveServer } from "./server.ts";
+export {
+  serve,
+  waveHost,
+  resolveStudioDist,
+  type ServeOptions,
+  type WaveServer,
+  type WaveHost,
+  type WaveHostOptions,
+} from "./server.ts";
 export { connect, type ConnectOptions } from "./remote.ts";
