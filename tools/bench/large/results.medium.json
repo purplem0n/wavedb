@@ -1,0 +1,3420 @@
+{
+  "machine": {
+    "cpu": "Apple M4",
+    "cores": 10,
+    "platform": "darwin-arm64",
+    "memoryGiB": 16,
+    "runtime": "Bun 1.5.1",
+    "gitSha": "89f5bfb",
+    "gitDirty": true,
+    "timestamp": "2026-12-25T00:56:11.153Z"
+  },
+  "scale": {
+    "tier": "medium",
+    "users": 25000,
+    "products": 5000,
+    "orders": 250000,
+    "itemsPerOrder": 2,
+    "events": 100000,
+    "opsScale": 1,
+    "syncOps": 3000,
+    "churnRounds": 3,
+    "churnSlice": 50000
+  },
+  "durability": "async",
+  "suites": [
+    "ingest",
+    "queries",
+    "oltp"
+  ],
+  "totalSeconds": 132.511,
+  "entries": [
+    {
+      "suite": "ingest",
+      "scenario": "batch_async_100",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2500,
+      "rowsProcessed": 250000,
+      "seconds": 2.463865458,
+      "opsPerSec": 1014.6657934923653,
+      "rowsPerSec": 101466.57934923653,
+      "resources": {
+        "rssBeforeMB": 12.42,
+        "rssPeakMB": 199.11,
+        "rssAfterMB": 155.97,
+        "diskBytes": 235964443,
+        "dirBytes": 241139817,
+        "bytesPerRow": 964.559268
+      },
+      "engine": {
+        "commits": 2500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "batchSize=100, 5-index orders"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "batch_async_1000",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 250,
+      "rowsProcessed": 250000,
+      "seconds": 2.4149535410000005,
+      "opsPerSec": 103.52166025375308,
+      "rowsPerSec": 103521.66025375307,
+      "resources": {
+        "rssBeforeMB": 120.88,
+        "rssPeakMB": 147.66,
+        "rssAfterMB": 147.66,
+        "diskBytes": 235785762,
+        "dirBytes": 240972143,
+        "bytesPerRow": 963.888572
+      },
+      "engine": {
+        "commits": 250,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "batchSize=1000, 5-index orders"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "batch_async_5000",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 50,
+      "rowsProcessed": 250000,
+      "seconds": 2.4387748339999997,
+      "opsPerSec": 20.502097734866165,
+      "rowsPerSec": 102510.48867433082,
+      "resources": {
+        "rssBeforeMB": 81.22,
+        "rssPeakMB": 117.13,
+        "rssAfterMB": 114.92,
+        "diskBytes": 235048682,
+        "dirBytes": 240223910,
+        "bytesPerRow": 960.89564
+      },
+      "engine": {
+        "commits": 50,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "batchSize=5000, 5-index orders"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "batch_sync_1000",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "sync",
+      "ops": 250,
+      "rowsProcessed": 250000,
+      "seconds": 3.4159784169999985,
+      "opsPerSec": 73.18547411068145,
+      "rowsPerSec": 73185.47411068145,
+      "resources": {
+        "rssBeforeMB": 113.99,
+        "rssPeakMB": 121.33,
+        "rssAfterMB": 121.33,
+        "diskBytes": 235785762,
+        "dirBytes": 240972143,
+        "bytesPerRow": 963.888572
+      },
+      "engine": {
+        "commits": 250,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 250,
+        "commitsPerFsync": 1
+      },
+      "note": "batchSize=1000, durable sync"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "batch_sync_5000",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "sync",
+      "ops": 50,
+      "rowsProcessed": 250000,
+      "seconds": 2.744819667,
+      "opsPerSec": 18.21613295807094,
+      "rowsPerSec": 91080.6647903547,
+      "resources": {
+        "rssBeforeMB": 120.77,
+        "rssPeakMB": 139.69,
+        "rssAfterMB": 139.52,
+        "diskBytes": 235048682,
+        "dirBytes": 240223910,
+        "bytesPerRow": 960.89564
+      },
+      "engine": {
+        "commits": 50,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 50,
+        "commitsPerFsync": 1
+      },
+      "note": "batchSize=5000, durable sync"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "idx_amp_0idx",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 250,
+      "rowsProcessed": 250000,
+      "seconds": 0.6718945409999997,
+      "opsPerSec": 372.0822015132284,
+      "rowsPerSec": 372082.2015132284,
+      "resources": {
+        "rssBeforeMB": 137.66,
+        "rssPeakMB": 146.8,
+        "rssAfterMB": 146.8,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 268.461308
+      },
+      "engine": {
+        "commits": 250,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "PK only (0 secondary indexes)"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "idx_amp_1idx",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 250,
+      "rowsProcessed": 250000,
+      "seconds": 0.931967541,
+      "opsPerSec": 268.2496857473709,
+      "rowsPerSec": 268249.6857473709,
+      "resources": {
+        "rssBeforeMB": 146.83,
+        "rssPeakMB": 146.83,
+        "rssAfterMB": 146.03,
+        "diskBytes": 98642576,
+        "dirBytes": 100204255,
+        "bytesPerRow": 400.81702
+      },
+      "engine": {
+        "commits": 250,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "PK + 1 secondary index (user_id)"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "idx_amp_5idx",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 250,
+      "rowsProcessed": 250000,
+      "seconds": 2.4002869580000006,
+      "opsPerSec": 104.15421338134853,
+      "rowsPerSec": 104154.21338134853,
+      "resources": {
+        "rssBeforeMB": 146.05,
+        "rssPeakMB": 151.81,
+        "rssAfterMB": 151.81,
+        "diskBytes": 235785762,
+        "dirBytes": 240972143,
+        "bytesPerRow": 963.888572
+      },
+      "engine": {
+        "commits": 250,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "PK + 2 secondary + 1 unique + 2 composite"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_text_128B",
+      "datasetRows": 262144,
+      "workers": 1,
+      "durability": "async",
+      "ops": 263,
+      "rowsProcessed": 262144,
+      "seconds": 1.2183688330000004,
+      "opsPerSec": 215.86238327552482,
+      "rowsPerSec": 215159.8045679817,
+      "mbPerSec": 26.264624581052452,
+      "resources": {
+        "rssBeforeMB": 150.69,
+        "rssPeakMB": 212.28,
+        "rssAfterMB": 213.41,
+        "diskBytes": 112575185,
+        "dirBytes": 113952184,
+        "bytesPerRow": 434.6930847167969
+      },
+      "engine": {
+        "commits": 263,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total text payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_blob_128B",
+      "datasetRows": 262144,
+      "workers": 1,
+      "durability": "async",
+      "ops": 263,
+      "rowsProcessed": 262144,
+      "seconds": 0.9786387920000016,
+      "opsPerSec": 268.74062437533087,
+      "rowsPerSec": 267865.9400617747,
+      "mbPerSec": 32.698479011447105,
+      "resources": {
+        "rssBeforeMB": 45.11,
+        "rssPeakMB": 50.99,
+        "rssAfterMB": 50.27,
+        "diskBytes": 112575185,
+        "dirBytes": 113952185,
+        "bytesPerRow": 434.69308853149414
+      },
+      "engine": {
+        "commits": 263,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total BLOB payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_text_1KB",
+      "datasetRows": 32768,
+      "workers": 1,
+      "durability": "async",
+      "ops": 33,
+      "rowsProcessed": 32768,
+      "seconds": 0.2078615000000027,
+      "opsPerSec": 158.7595586484249,
+      "rowsPerSec": 157643.4308421693,
+      "mbPerSec": 153.94866293180596,
+      "resources": {
+        "rssBeforeMB": 50.13,
+        "rssPeakMB": 92.41,
+        "rssAfterMB": 92.41,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 2048.197235107422
+      },
+      "engine": {
+        "commits": 33,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total text payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_blob_1KB",
+      "datasetRows": 32768,
+      "workers": 1,
+      "durability": "async",
+      "ops": 33,
+      "rowsProcessed": 32768,
+      "seconds": 0.1614865000000027,
+      "opsPerSec": 204.3514473346035,
+      "rowsPerSec": 202914.79473516022,
+      "mbPerSec": 198.1589792335549,
+      "resources": {
+        "rssBeforeMB": 91.88,
+        "rssPeakMB": 96.97,
+        "rssAfterMB": 96.86,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 2048.197235107422
+      },
+      "engine": {
+        "commits": 33,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total BLOB payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_text_8KB",
+      "datasetRows": 4096,
+      "workers": 1,
+      "durability": "async",
+      "ops": 21,
+      "rowsProcessed": 4096,
+      "seconds": 0.05311575000000084,
+      "opsPerSec": 395.36295731491447,
+      "rowsPerSec": 77114.6034838995,
+      "mbPerSec": 602.4578397179648,
+      "resources": {
+        "rssBeforeMB": 96.47,
+        "rssPeakMB": 144.24,
+        "rssAfterMB": 142.36,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 16385.577880859375
+      },
+      "engine": {
+        "commits": 21,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total text payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_blob_8KB",
+      "datasetRows": 4096,
+      "workers": 1,
+      "durability": "async",
+      "ops": 21,
+      "rowsProcessed": 4096,
+      "seconds": 0.0820132909999993,
+      "opsPerSec": 256.05605803576617,
+      "rowsPerSec": 49943.12446259516,
+      "mbPerSec": 390.1806598640247,
+      "resources": {
+        "rssBeforeMB": 141.27,
+        "rssPeakMB": 154.78,
+        "rssAfterMB": 154.78,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 16385.577880859375
+      },
+      "engine": {
+        "commits": 21,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total BLOB payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_text_64KB",
+      "datasetRows": 512,
+      "workers": 1,
+      "durability": "async",
+      "ops": 11,
+      "rowsProcessed": 512,
+      "seconds": 0.029984166999998705,
+      "opsPerSec": 366.86028329552977,
+      "rowsPerSec": 17075.678640664657,
+      "mbPerSec": 1067.229915041541,
+      "resources": {
+        "rssBeforeMB": 151.44,
+        "rssPeakMB": 197.19,
+        "rssAfterMB": 197.19,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 131084.623046875
+      },
+      "engine": {
+        "commits": 11,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total text payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "wide_blob_64KB",
+      "datasetRows": 512,
+      "workers": 1,
+      "durability": "async",
+      "ops": 11,
+      "rowsProcessed": 512,
+      "seconds": 0.062023041000000376,
+      "opsPerSec": 177.35344514952004,
+      "rowsPerSec": 8254.996719686751,
+      "mbPerSec": 515.9372949804219,
+      "resources": {
+        "rssBeforeMB": 190.75,
+        "rssPeakMB": 213.19,
+        "rssAfterMB": 213.2,
+        "diskBytes": 67108864,
+        "dirBytes": 67115327,
+        "bytesPerRow": 131084.623046875
+      },
+      "engine": {
+        "commits": 11,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "32.0 MB total BLOB payload"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "upsert_do_update_50_50",
+      "datasetRows": 187500,
+      "workers": 1,
+      "durability": "async",
+      "ops": 125,
+      "rowsProcessed": 125000,
+      "seconds": 1.218724875,
+      "opsPerSec": 102.5662170061147,
+      "rowsPerSec": 102566.21700611469,
+      "resources": {
+        "rssBeforeMB": 182.59,
+        "rssPeakMB": 183.13,
+        "rssAfterMB": 183.13,
+        "diskBytes": 209231307,
+        "dirBytes": 240907444,
+        "bytesPerRow": 1284.8397013333333
+      },
+      "engine": {
+        "commits": 125,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "50% conflict / 50% new on base=125000"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "upsert_do_nothing_50_50",
+      "datasetRows": 187500,
+      "workers": 1,
+      "durability": "async",
+      "ops": 125,
+      "rowsProcessed": 125000,
+      "seconds": 0.8450219580000011,
+      "opsPerSec": 147.92515012964887,
+      "rowsPerSec": 147925.15012964886,
+      "resources": {
+        "rssBeforeMB": 186.97,
+        "rssPeakMB": 191.22,
+        "rssAfterMB": 191.22,
+        "diskBytes": 209727932,
+        "dirBytes": 213199358,
+        "bytesPerRow": 1137.0632426666666
+      },
+      "engine": {
+        "commits": 125,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "50% conflict / 50% new on base=125000"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "secondary_index_backfill",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.22470691699999953,
+      "opsPerSec": 4.4502412891900525,
+      "rowsPerSec": 1112560.322297513,
+      "resources": {
+        "rssBeforeMB": 191.11,
+        "rssPeakMB": 263.22,
+        "rssAfterMB": 263.22,
+        "diskBytes": 67108864,
+        "dirBytes": 93313748,
+        "bytesPerRow": 373.254992
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "EXPLAIN verified: SEARCH orders_0idx AS orders_0idx USING INDEX orders_0idx_user_id_idx (user_id=?)"
+    },
+    {
+      "suite": "ingest",
+      "scenario": "cold_reopen",
+      "datasetRows": 880000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "seconds": 3.535250874999998,
+      "opsPerSec": 0.2828653567619867,
+      "latency": {
+        "count": 1,
+        "minMs": 3535.2509,
+        "meanMs": 3535.2509,
+        "p50Ms": 3535.2509,
+        "p95Ms": 3535.2509,
+        "p99Ms": 3535.2509,
+        "p999Ms": 3535.2509,
+        "maxMs": 3535.2509
+      },
+      "resources": {
+        "rssBeforeMB": 462.22,
+        "rssPeakMB": 462.22,
+        "rssAfterMB": 462.22,
+        "diskBytes": 523379181,
+        "dirBytes": 532225936,
+        "bytesPerRow": 604.8022
+      }
+    },
+    {
+      "suite": "ingest",
+      "scenario": "cold_first_point_lookup",
+      "datasetRows": 880000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "seconds": 0.002556541999998444,
+      "opsPerSec": 391.1533626283505,
+      "latency": {
+        "count": 1,
+        "minMs": 2.5565,
+        "meanMs": 2.5565,
+        "p50Ms": 2.5565,
+        "p95Ms": 2.5565,
+        "p99Ms": 2.5565,
+        "p999Ms": 2.5565,
+        "maxMs": 2.5565
+      }
+    },
+    {
+      "suite": "ingest",
+      "scenario": "cold_first_range_scan_100",
+      "datasetRows": 880000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 100,
+      "seconds": 0.0005502500000002328,
+      "opsPerSec": 1817.355747386782,
+      "latency": {
+        "count": 1,
+        "minMs": 0.5503,
+        "meanMs": 0.5503,
+        "p50Ms": 0.5503,
+        "p95Ms": 0.5503,
+        "p99Ms": 0.5503,
+        "p999Ms": 0.5503,
+        "maxMs": 0.5503
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "seed_relational_db",
+      "datasetRows": 880000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 880000,
+      "seconds": 15.8766,
+      "opsPerSec": 0,
+      "rowsPerSec": 55428,
+      "resources": {
+        "rssBeforeMB": 41.25,
+        "rssPeakMB": 72.49,
+        "rssAfterMB": 72.49,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 611.57
+      },
+      "engine": {
+        "commits": 441,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "users=25000 orders=250000 items=500000"
+    },
+    {
+      "suite": "queries",
+      "scenario": "explain_index_verification",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 4,
+      "seconds": 0.0007,
+      "opsPerSec": 5820,
+      "resources": {
+        "rssBeforeMB": 72.49,
+        "rssPeakMB": 72.7,
+        "rssAfterMB": 72.7,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 4,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "4/4 index plans verified"
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_pk_uniform",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.2481,
+      "opsPerSec": 40312,
+      "rowsPerSec": 40312,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.019,
+        "meanMs": 0.0247,
+        "p50Ms": 0.0242,
+        "p95Ms": 0.0287,
+        "p99Ms": 0.0358,
+        "p999Ms": 0.056,
+        "maxMs": 0.3874
+      },
+      "resources": {
+        "rssBeforeMB": 72.7,
+        "rssPeakMB": 72.7,
+        "rssAfterMB": 72.69,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_unique_ref_uniform",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.3137,
+      "opsPerSec": 31879,
+      "rowsPerSec": 31879,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0249,
+        "meanMs": 0.0313,
+        "p50Ms": 0.0306,
+        "p95Ms": 0.036,
+        "p99Ms": 0.0425,
+        "p999Ms": 0.0708,
+        "maxMs": 0.35
+      },
+      "resources": {
+        "rssBeforeMB": 72.69,
+        "rssPeakMB": 76.11,
+        "rssAfterMB": 76.11,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_composite_user_created_uniform",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.3288,
+      "opsPerSec": 30414,
+      "rowsPerSec": 30414,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.026,
+        "meanMs": 0.0328,
+        "p50Ms": 0.0321,
+        "p95Ms": 0.0377,
+        "p99Ms": 0.0441,
+        "p999Ms": 0.1114,
+        "maxMs": 0.8367
+      },
+      "resources": {
+        "rssBeforeMB": 76.11,
+        "rssPeakMB": 77.7,
+        "rssAfterMB": 77.7,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_pk_uniform",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0562,
+      "opsPerSec": 177886,
+      "rowsPerSec": 177886,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0196,
+        "meanMs": 0.0898,
+        "p50Ms": 0.0883,
+        "p95Ms": 0.1468,
+        "p99Ms": 0.2768,
+        "p999Ms": 0.3449,
+        "maxMs": 0.3696
+      },
+      "resources": {
+        "rssBeforeMB": 77.7,
+        "rssPeakMB": 77.94,
+        "rssAfterMB": 77.94,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_unique_ref_uniform",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0686,
+      "opsPerSec": 145713,
+      "rowsPerSec": 145713,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0262,
+        "meanMs": 0.1097,
+        "p50Ms": 0.1049,
+        "p95Ms": 0.1775,
+        "p99Ms": 0.2913,
+        "p999Ms": 0.4137,
+        "maxMs": 0.6666
+      },
+      "resources": {
+        "rssBeforeMB": 77.94,
+        "rssPeakMB": 77.95,
+        "rssAfterMB": 77.95,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_composite_user_created_uniform",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0715,
+      "opsPerSec": 139909,
+      "rowsPerSec": 139909,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0294,
+        "meanMs": 0.1142,
+        "p50Ms": 0.1082,
+        "p95Ms": 0.1823,
+        "p99Ms": 0.3401,
+        "p999Ms": 0.5476,
+        "maxMs": 0.6274
+      },
+      "resources": {
+        "rssBeforeMB": 77.95,
+        "rssPeakMB": 78.86,
+        "rssAfterMB": 78.86,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_pk_zipf",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.2435,
+      "opsPerSec": 41060,
+      "rowsPerSec": 41060,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0195,
+        "meanMs": 0.0243,
+        "p50Ms": 0.0238,
+        "p95Ms": 0.0282,
+        "p99Ms": 0.0321,
+        "p999Ms": 0.0774,
+        "maxMs": 0.3104
+      },
+      "resources": {
+        "rssBeforeMB": 78.86,
+        "rssPeakMB": 78.91,
+        "rssAfterMB": 78.89,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_unique_ref_zipf",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.3039,
+      "opsPerSec": 32907,
+      "rowsPerSec": 32907,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0241,
+        "meanMs": 0.0303,
+        "p50Ms": 0.0297,
+        "p95Ms": 0.0356,
+        "p99Ms": 0.0406,
+        "p999Ms": 0.0777,
+        "maxMs": 0.812
+      },
+      "resources": {
+        "rssBeforeMB": 78.92,
+        "rssPeakMB": 78.92,
+        "rssAfterMB": 78.91,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_composite_user_created_zipf",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.3129,
+      "opsPerSec": 31961,
+      "rowsPerSec": 31961,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0242,
+        "meanMs": 0.0312,
+        "p50Ms": 0.0307,
+        "p95Ms": 0.0364,
+        "p99Ms": 0.0412,
+        "p999Ms": 0.1362,
+        "maxMs": 0.2568
+      },
+      "resources": {
+        "rssBeforeMB": 78.91,
+        "rssPeakMB": 79.56,
+        "rssAfterMB": 79.56,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_pk_zipf",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0526,
+      "opsPerSec": 190265,
+      "rowsPerSec": 190265,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0198,
+        "meanMs": 0.084,
+        "p50Ms": 0.0837,
+        "p95Ms": 0.1356,
+        "p99Ms": 0.276,
+        "p999Ms": 0.354,
+        "maxMs": 0.4191
+      },
+      "resources": {
+        "rssBeforeMB": 79.56,
+        "rssPeakMB": 79.75,
+        "rssAfterMB": 79.75,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_unique_ref_zipf",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0631,
+      "opsPerSec": 158430,
+      "rowsPerSec": 158430,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.0239,
+        "meanMs": 0.1009,
+        "p50Ms": 0.0977,
+        "p95Ms": 0.1656,
+        "p99Ms": 0.2652,
+        "p999Ms": 0.3506,
+        "maxMs": 0.3901
+      },
+      "resources": {
+        "rssBeforeMB": 79.75,
+        "rssPeakMB": 79.75,
+        "rssAfterMB": 79.75,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "point_composite_user_created_zipf",
+      "datasetRows": 250000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 10000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0653,
+      "opsPerSec": 153141,
+      "rowsPerSec": 153141,
+      "latency": {
+        "count": 10000,
+        "minMs": 0.028,
+        "meanMs": 0.1044,
+        "p50Ms": 0.1012,
+        "p95Ms": 0.1685,
+        "p99Ms": 0.2592,
+        "p999Ms": 0.4247,
+        "maxMs": 0.4456
+      },
+      "resources": {
+        "rssBeforeMB": 79.75,
+        "rssPeakMB": 79.95,
+        "rssAfterMB": 79.95,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 10000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "sec_orders_by_user_id",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 20000,
+      "seconds": 0.1353,
+      "opsPerSec": 14782,
+      "rowsPerSec": 147816,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.0476,
+        "meanMs": 0.0676,
+        "p50Ms": 0.067,
+        "p95Ms": 0.078,
+        "p99Ms": 0.0874,
+        "p999Ms": 0.2498,
+        "maxMs": 0.2893
+      },
+      "resources": {
+        "rssBeforeMB": 79.95,
+        "rssPeakMB": 80.08,
+        "rssAfterMB": 80.08,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "~10.0 rows/op"
+    },
+    {
+      "suite": "queries",
+      "scenario": "sec_users_by_region_limit100",
+      "datasetRows": 25000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 200000,
+      "seconds": 0.7227,
+      "opsPerSec": 2767,
+      "rowsPerSec": 276746,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.3174,
+        "meanMs": 0.3613,
+        "p50Ms": 0.3582,
+        "p95Ms": 0.3802,
+        "p99Ms": 0.4519,
+        "p999Ms": 0.6595,
+        "maxMs": 0.9204
+      },
+      "resources": {
+        "rssBeforeMB": 80.1,
+        "rssPeakMB": 80.11,
+        "rssAfterMB": 79.83,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 21527.23
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "10% selectivity, LIMIT 100"
+    },
+    {
+      "suite": "queries",
+      "scenario": "sec_orders_by_status_limit100",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 200000,
+      "seconds": 0.5728,
+      "opsPerSec": 3492,
+      "rowsPerSec": 349164,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.2495,
+        "meanMs": 0.2864,
+        "p50Ms": 0.2858,
+        "p95Ms": 0.3,
+        "p99Ms": 0.3231,
+        "p999Ms": 0.4776,
+        "maxMs": 0.4882
+      },
+      "resources": {
+        "rssBeforeMB": 79.83,
+        "rssPeakMB": 79.85,
+        "rssAfterMB": 79.8,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "20% selectivity, LIMIT 100"
+    },
+    {
+      "suite": "queries",
+      "scenario": "sec_orders_status_full_scan",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 50000,
+      "seconds": 0.1193,
+      "opsPerSec": 8,
+      "rowsPerSec": 419095,
+      "resources": {
+        "rssBeforeMB": 79.8,
+        "rssPeakMB": 85.78,
+        "rssAfterMB": 85.78,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "range_pk_100",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 200000,
+      "seconds": 0.2148,
+      "opsPerSec": 9312,
+      "rowsPerSec": 931229,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.0894,
+        "meanMs": 0.1073,
+        "p50Ms": 0.1045,
+        "p95Ms": 0.118,
+        "p99Ms": 0.2365,
+        "p999Ms": 0.3188,
+        "maxMs": 0.8178
+      },
+      "resources": {
+        "rssBeforeMB": 85.78,
+        "rssPeakMB": 85.78,
+        "rssAfterMB": 85.78,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "range_pk_1000",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 2000000,
+      "seconds": 1.522,
+      "opsPerSec": 1314,
+      "rowsPerSec": 1314062,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.6703,
+        "meanMs": 0.761,
+        "p50Ms": 0.7427,
+        "p95Ms": 0.9545,
+        "p99Ms": 1.0786,
+        "p999Ms": 1.3666,
+        "maxMs": 1.8405
+      },
+      "resources": {
+        "rssBeforeMB": 85.78,
+        "rssPeakMB": 85.78,
+        "rssAfterMB": 85.74,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "range_reverse_desc_top50",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 2000,
+      "rowsProcessed": 100000,
+      "seconds": 0.12,
+      "opsPerSec": 16661,
+      "rowsPerSec": 833075,
+      "latency": {
+        "count": 2000,
+        "minMs": 0.0483,
+        "meanMs": 0.06,
+        "p50Ms": 0.0582,
+        "p95Ms": 0.0666,
+        "p99Ms": 0.0757,
+        "p999Ms": 0.268,
+        "maxMs": 0.4241
+      },
+      "resources": {
+        "rssBeforeMB": 85.74,
+        "rssPeakMB": 85.74,
+        "rssAfterMB": 85.74,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "pagination_keyset_limit50",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "rowsProcessed": 25000,
+      "seconds": 0.0301,
+      "opsPerSec": 16613,
+      "rowsPerSec": 830645,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0515,
+        "meanMs": 0.0601,
+        "p50Ms": 0.0585,
+        "p95Ms": 0.0681,
+        "p99Ms": 0.0766,
+        "p999Ms": 0.2162,
+        "maxMs": 0.2279
+      },
+      "resources": {
+        "rssBeforeMB": 85.74,
+        "rssPeakMB": 85.75,
+        "rssAfterMB": 85.75,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "cursor=49999"
+    },
+    {
+      "suite": "queries",
+      "scenario": "pagination_offset_50000_limit50",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 100,
+      "rowsProcessed": 5000,
+      "seconds": 1.9147,
+      "opsPerSec": 52,
+      "rowsPerSec": 2611,
+      "latency": {
+        "count": 100,
+        "minMs": 18.2986,
+        "meanMs": 19.1464,
+        "p50Ms": 18.8325,
+        "p95Ms": 20.4239,
+        "p99Ms": 20.882,
+        "p999Ms": 20.882,
+        "maxMs": 21.2134
+      },
+      "resources": {
+        "rssBeforeMB": 85.75,
+        "rssPeakMB": 90.85,
+        "rssAfterMB": 90.8,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 100,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "offset=50000"
+    },
+    {
+      "suite": "queries",
+      "scenario": "join_2way_orders_users_region_limit100",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "rowsProcessed": 50000,
+      "seconds": 0.1926,
+      "opsPerSec": 2596,
+      "rowsPerSec": 259589,
+      "latency": {
+        "count": 500,
+        "minMs": 0.3497,
+        "meanMs": 0.3852,
+        "p50Ms": 0.3829,
+        "p95Ms": 0.4027,
+        "p99Ms": 0.448,
+        "p999Ms": 0.6214,
+        "maxMs": 0.7686
+      },
+      "resources": {
+        "rssBeforeMB": 90.8,
+        "rssPeakMB": 91,
+        "rssAfterMB": 91,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "join_2way_full_group_by_region",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.6969,
+      "opsPerSec": 1,
+      "rowsPerSec": 358713,
+      "resources": {
+        "rssBeforeMB": 91,
+        "rssPeakMB": 91,
+        "rssAfterMB": 90.97,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "join_3way_items_orders_products",
+      "datasetRows": 500000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "rowsProcessed": 1000,
+      "seconds": 0.032,
+      "opsPerSec": 15643,
+      "rowsPerSec": 31286,
+      "latency": {
+        "count": 500,
+        "minMs": 0.052,
+        "meanMs": 0.0639,
+        "p50Ms": 0.0617,
+        "p95Ms": 0.0769,
+        "p99Ms": 0.0878,
+        "p999Ms": 0.1067,
+        "maxMs": 0.2586
+      },
+      "resources": {
+        "rssBeforeMB": 90.97,
+        "rssPeakMB": 91.11,
+        "rssAfterMB": 91.11,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 1076.36
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "api_builder_select_user_orders",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0689,
+      "opsPerSec": 14511,
+      "rowsPerSec": 145108,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.0503,
+        "meanMs": 0.0689,
+        "p50Ms": 0.0682,
+        "p95Ms": 0.0777,
+        "p99Ms": 0.0851,
+        "p999Ms": 0.1809,
+        "maxMs": 0.3819
+      },
+      "resources": {
+        "rssBeforeMB": 91.11,
+        "rssPeakMB": 91.11,
+        "rssAfterMB": 91.11,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "api_relational_findmany_with_users",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0992,
+      "opsPerSec": 10077,
+      "rowsPerSec": 100773,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.0799,
+        "meanMs": 0.0992,
+        "p50Ms": 0.0955,
+        "p95Ms": 0.1121,
+        "p99Ms": 0.1323,
+        "p999Ms": 0.7444,
+        "maxMs": 1.2467
+      },
+      "resources": {
+        "rssBeforeMB": 91.11,
+        "rssPeakMB": 91.27,
+        "rssAfterMB": 91.27,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 2000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "api_tagged_sql_user_orders",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0624,
+      "opsPerSec": 16014,
+      "rowsPerSec": 160145,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.0469,
+        "meanMs": 0.0624,
+        "p50Ms": 0.0609,
+        "p95Ms": 0.0747,
+        "p99Ms": 0.0814,
+        "p999Ms": 0.275,
+        "maxMs": 0.294
+      },
+      "resources": {
+        "rssBeforeMB": 91.27,
+        "rssPeakMB": 91.3,
+        "rssAfterMB": 91.3,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "api_raw_execute_user_orders",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1000,
+      "rowsProcessed": 10000,
+      "seconds": 0.0614,
+      "opsPerSec": 16283,
+      "rowsPerSec": 162833,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.0476,
+        "meanMs": 0.0614,
+        "p50Ms": 0.0602,
+        "p95Ms": 0.0732,
+        "p99Ms": 0.082,
+        "p999Ms": 0.1473,
+        "maxMs": 0.2828
+      },
+      "resources": {
+        "rssBeforeMB": 91.3,
+        "rssPeakMB": 91.31,
+        "rssAfterMB": 91.31,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "agg_full_summary_stats",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.0832,
+      "opsPerSec": 12,
+      "rowsPerSec": 3005672,
+      "resources": {
+        "rssBeforeMB": 91.31,
+        "rssPeakMB": 91.31,
+        "rssAfterMB": 91.3,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "agg_group_by_status",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.0921,
+      "opsPerSec": 11,
+      "rowsPerSec": 2715821,
+      "resources": {
+        "rssBeforeMB": 91.3,
+        "rssPeakMB": 91.39,
+        "rssAfterMB": 91.39,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "agg_group_by_user_having_gt_9",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.0968,
+      "opsPerSec": 10,
+      "rowsPerSec": 2581883,
+      "resources": {
+        "rssBeforeMB": 91.39,
+        "rssPeakMB": 99.69,
+        "rssAfterMB": 99.69,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "agg_count_distinct_user_id",
+      "datasetRows": 250000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 250000,
+      "seconds": 0.0928,
+      "opsPerSec": 11,
+      "rowsPerSec": 2694516,
+      "resources": {
+        "rssBeforeMB": 99.69,
+        "rssPeakMB": 99.69,
+        "rssAfterMB": 99.41,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 2152.72
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "filter_json_get_users_country",
+      "datasetRows": 25000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 25000,
+      "seconds": 0.0245,
+      "opsPerSec": 41,
+      "rowsPerSec": 1022479,
+      "resources": {
+        "rssBeforeMB": 99.41,
+        "rssPeakMB": 99.42,
+        "rssAfterMB": 99.42,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 21527.23
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "queries",
+      "scenario": "filter_like_prefix_products_sku",
+      "datasetRows": 5000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 5000,
+      "seconds": 0.003,
+      "opsPerSec": 338,
+      "rowsPerSec": 1687645,
+      "resources": {
+        "rssBeforeMB": 99.42,
+        "rssPeakMB": 99.42,
+        "rssAfterMB": 99.42,
+        "diskBytes": 529333918,
+        "dirBytes": 538180793,
+        "bytesPerRow": 107636.16
+      },
+      "engine": {
+        "commits": 1,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_a_50r_50u_zipf_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0455,
+      "opsPerSec": 109835,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.02,
+        "meanMs": 0.0724,
+        "p50Ms": 0.0624,
+        "p95Ms": 0.132,
+        "p99Ms": 0.2398,
+        "p999Ms": 0.5079,
+        "maxMs": 0.6524
+      },
+      "resources": {
+        "rssBeforeMB": 113.81,
+        "rssPeakMB": 113.89,
+        "rssAfterMB": 113.89,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 94,
+        "rollbacks": 94,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_a_50r_50u_zipf_w32",
+      "datasetRows": 780000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.04,
+      "opsPerSec": 124946,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0253,
+        "meanMs": 0.2549,
+        "p50Ms": 0.1801,
+        "p95Ms": 0.6825,
+        "p99Ms": 1.0733,
+        "p999Ms": 1.8297,
+        "maxMs": 2.6754
+      },
+      "resources": {
+        "rssBeforeMB": 113.89,
+        "rssPeakMB": 113.91,
+        "rssAfterMB": 113.91,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 237,
+        "rollbacks": 237,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_b_95r_5u_zipf_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0342,
+      "opsPerSec": 146138,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0194,
+        "meanMs": 0.0545,
+        "p50Ms": 0.0505,
+        "p95Ms": 0.0868,
+        "p99Ms": 0.1326,
+        "p999Ms": 0.3603,
+        "maxMs": 0.4352
+      },
+      "resources": {
+        "rssBeforeMB": 113.91,
+        "rssPeakMB": 113.92,
+        "rssAfterMB": 113.92,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 2,
+        "rollbacks": 2,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_b_95r_5u_zipf_w32",
+      "datasetRows": 780000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0237,
+      "opsPerSec": 210726,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0261,
+        "meanMs": 0.1514,
+        "p50Ms": 0.1298,
+        "p95Ms": 0.3117,
+        "p99Ms": 0.4344,
+        "p999Ms": 0.5603,
+        "maxMs": 0.596
+      },
+      "resources": {
+        "rssBeforeMB": 113.92,
+        "rssPeakMB": 113.97,
+        "rssAfterMB": 113.97,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 2,
+        "rollbacks": 2,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_c_100r_zipf_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0328,
+      "opsPerSec": 152418,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0187,
+        "meanMs": 0.0523,
+        "p50Ms": 0.0488,
+        "p95Ms": 0.0805,
+        "p99Ms": 0.1082,
+        "p999Ms": 0.3817,
+        "maxMs": 0.391
+      },
+      "resources": {
+        "rssBeforeMB": 113.97,
+        "rssPeakMB": 113.99,
+        "rssAfterMB": 113.99,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_c_100r_zipf_w32",
+      "datasetRows": 780000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0224,
+      "opsPerSec": 222753,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0269,
+        "meanMs": 0.1433,
+        "p50Ms": 0.1223,
+        "p95Ms": 0.3021,
+        "p99Ms": 0.4052,
+        "p999Ms": 0.4789,
+        "maxMs": 0.723
+      },
+      "resources": {
+        "rssBeforeMB": 113.99,
+        "rssPeakMB": 114,
+        "rssAfterMB": 114,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "Zipfian theta=0.99"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_c_100r_uniform_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.0314,
+      "opsPerSec": 159426,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0196,
+        "meanMs": 0.0501,
+        "p50Ms": 0.0473,
+        "p95Ms": 0.0755,
+        "p99Ms": 0.1138,
+        "p999Ms": 0.3471,
+        "maxMs": 0.3631
+      },
+      "resources": {
+        "rssBeforeMB": 114,
+        "rssPeakMB": 114,
+        "rssAfterMB": 114,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "Uniform"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_c_100r_uniform_w32",
+      "datasetRows": 780000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 5000,
+      "seconds": 0.022,
+      "opsPerSec": 227637,
+      "latency": {
+        "count": 5000,
+        "minMs": 0.0226,
+        "meanMs": 0.1401,
+        "p50Ms": 0.1163,
+        "p95Ms": 0.3004,
+        "p99Ms": 0.4199,
+        "p999Ms": 0.5258,
+        "maxMs": 0.5996
+      },
+      "resources": {
+        "rssBeforeMB": 114,
+        "rssPeakMB": 114.02,
+        "rssAfterMB": 114.02,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 5000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "Uniform"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_d_read_latest_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 3000,
+      "seconds": 0.0254,
+      "opsPerSec": 118286,
+      "latency": {
+        "count": 3000,
+        "minMs": 0.024,
+        "meanMs": 0.0673,
+        "p50Ms": 0.0627,
+        "p95Ms": 0.1061,
+        "p99Ms": 0.1686,
+        "p999Ms": 0.3555,
+        "maxMs": 0.3894
+      },
+      "resources": {
+        "rssBeforeMB": 114.02,
+        "rssPeakMB": 114.05,
+        "rssAfterMB": 114.05,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "5% append / 95% read recent"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_d_read_latest_w32",
+      "datasetRows": 780000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 3000,
+      "seconds": 0.0178,
+      "opsPerSec": 168267,
+      "latency": {
+        "count": 3000,
+        "minMs": 0.0338,
+        "meanMs": 0.1893,
+        "p50Ms": 0.169,
+        "p95Ms": 0.371,
+        "p99Ms": 0.4775,
+        "p999Ms": 0.6275,
+        "maxMs": 0.755
+      },
+      "resources": {
+        "rssBeforeMB": 114.05,
+        "rssPeakMB": 114.06,
+        "rssAfterMB": 114.06,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "5% append / 95% read recent"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "ycsb_f_order_placement_tx_w8",
+      "datasetRows": 780000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 1000,
+      "seconds": 0.0435,
+      "opsPerSec": 22991,
+      "latency": {
+        "count": 1000,
+        "minMs": 0.141,
+        "meanMs": 0.3397,
+        "p50Ms": 0.2615,
+        "p95Ms": 0.5667,
+        "p99Ms": 1.9197,
+        "p999Ms": 7.3116,
+        "maxMs": 15.7361
+      },
+      "resources": {
+        "rssBeforeMB": 114.06,
+        "rssPeakMB": 114.3,
+        "rssAfterMB": 114.3,
+        "diskBytes": 497379967,
+        "dirBytes": 497379967,
+        "bytesPerRow": 637.67
+      },
+      "engine": {
+        "commits": 1000,
+        "conflicts": 87,
+        "rollbacks": 87,
+        "fsyncs": 0
+      },
+      "note": "OCC retries=0"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_async_w1",
+      "datasetRows": 1000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 4000,
+      "seconds": 0.1354,
+      "opsPerSec": 29543,
+      "latency": {
+        "count": 4000,
+        "minMs": 0.0266,
+        "meanMs": 0.0338,
+        "p50Ms": 0.0302,
+        "p95Ms": 0.041,
+        "p99Ms": 0.0975,
+        "p999Ms": 0.2945,
+        "maxMs": 1.9017
+      },
+      "resources": {
+        "rssBeforeMB": 114.33,
+        "rssPeakMB": 114.33,
+        "rssAfterMB": 75.6,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 4000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "disjoint PK updates"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_async_w4",
+      "datasetRows": 1000,
+      "workers": 4,
+      "durability": "async",
+      "ops": 4000,
+      "seconds": 0.0429,
+      "opsPerSec": 93228,
+      "latency": {
+        "count": 4000,
+        "minMs": 0.0259,
+        "meanMs": 0.0428,
+        "p50Ms": 0.0396,
+        "p95Ms": 0.0625,
+        "p99Ms": 0.0944,
+        "p999Ms": 0.3237,
+        "maxMs": 0.4652
+      },
+      "resources": {
+        "rssBeforeMB": 75.61,
+        "rssPeakMB": 75.61,
+        "rssAfterMB": 75.61,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 4000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "disjoint PK updates"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_async_w8",
+      "datasetRows": 1000,
+      "workers": 8,
+      "durability": "async",
+      "ops": 4000,
+      "seconds": 0.045,
+      "opsPerSec": 88959,
+      "latency": {
+        "count": 4000,
+        "minMs": 0.0279,
+        "meanMs": 0.0898,
+        "p50Ms": 0.0808,
+        "p95Ms": 0.1762,
+        "p99Ms": 0.2625,
+        "p999Ms": 0.5865,
+        "maxMs": 0.6342
+      },
+      "resources": {
+        "rssBeforeMB": 75.61,
+        "rssPeakMB": 75.63,
+        "rssAfterMB": 75.63,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 4000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "disjoint PK updates"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_async_w16",
+      "datasetRows": 1000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 4000,
+      "seconds": 0.0437,
+      "opsPerSec": 91475,
+      "latency": {
+        "count": 4000,
+        "minMs": 0.0292,
+        "meanMs": 0.1746,
+        "p50Ms": 0.1482,
+        "p95Ms": 0.4267,
+        "p99Ms": 0.6238,
+        "p999Ms": 0.8498,
+        "maxMs": 1.0129
+      },
+      "resources": {
+        "rssBeforeMB": 75.83,
+        "rssPeakMB": 75.85,
+        "rssAfterMB": 75.85,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 4000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "disjoint PK updates"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_async_w32",
+      "datasetRows": 1000,
+      "workers": 32,
+      "durability": "async",
+      "ops": 4000,
+      "seconds": 0.0439,
+      "opsPerSec": 91028,
+      "latency": {
+        "count": 4000,
+        "minMs": 0.0316,
+        "meanMs": 0.3502,
+        "p50Ms": 0.2684,
+        "p95Ms": 0.924,
+        "p99Ms": 1.3884,
+        "p999Ms": 1.9342,
+        "maxMs": 2.3051
+      },
+      "resources": {
+        "rssBeforeMB": 75.85,
+        "rssPeakMB": 76,
+        "rssAfterMB": 76,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 4000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "disjoint PK updates"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_sync_w1",
+      "datasetRows": 1000,
+      "workers": 1,
+      "durability": "sync",
+      "ops": 3000,
+      "seconds": 12.0646,
+      "opsPerSec": 249,
+      "latency": {
+        "count": 3000,
+        "minMs": 1.6152,
+        "meanMs": 4.0211,
+        "p50Ms": 3.9994,
+        "p95Ms": 4.1082,
+        "p99Ms": 4.9353,
+        "p999Ms": 10.1283,
+        "maxMs": 17.0239
+      },
+      "resources": {
+        "rssBeforeMB": 75.97,
+        "rssPeakMB": 75.97,
+        "rssAfterMB": 47.58,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 3000,
+        "commitsPerFsync": 1
+      },
+      "note": "group commit sync"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_sync_w8",
+      "datasetRows": 1000,
+      "workers": 8,
+      "durability": "sync",
+      "ops": 3000,
+      "seconds": 1.6644,
+      "opsPerSec": 1802,
+      "latency": {
+        "count": 3000,
+        "minMs": 2.2056,
+        "meanMs": 4.4209,
+        "p50Ms": 4.0248,
+        "p95Ms": 7.9503,
+        "p99Ms": 8.0712,
+        "p999Ms": 10.1084,
+        "maxMs": 10.1286
+      },
+      "resources": {
+        "rssBeforeMB": 47.75,
+        "rssPeakMB": 47.75,
+        "rssAfterMB": 47.75,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 401,
+        "commitsPerFsync": 7.48
+      },
+      "note": "group commit sync"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_sync_w32",
+      "datasetRows": 1000,
+      "workers": 32,
+      "durability": "sync",
+      "ops": 3000,
+      "seconds": 1.2865,
+      "opsPerSec": 2332,
+      "latency": {
+        "count": 3000,
+        "minMs": 3.0049,
+        "meanMs": 13.6702,
+        "p50Ms": 12.3396,
+        "p95Ms": 27.1483,
+        "p99Ms": 38.7973,
+        "p999Ms": 47.5131,
+        "maxMs": 49.9145
+      },
+      "resources": {
+        "rssBeforeMB": 47.75,
+        "rssPeakMB": 47.75,
+        "rssAfterMB": 47.75,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108.86
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 301,
+        "commitsPerFsync": 9.97
+      },
+      "note": "group commit sync"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "disjoint_writes_sync_w64",
+      "datasetRows": 1024,
+      "workers": 64,
+      "durability": "sync",
+      "ops": 3000,
+      "seconds": 1.2995,
+      "opsPerSec": 2309,
+      "latency": {
+        "count": 3000,
+        "minMs": 2.7397,
+        "meanMs": 27.4259,
+        "p50Ms": 21.2572,
+        "p95Ms": 68.1539,
+        "p99Ms": 104.0934,
+        "p999Ms": 146.893,
+        "maxMs": 146.9453
+      },
+      "resources": {
+        "rssBeforeMB": 47.78,
+        "rssPeakMB": 47.83,
+        "rssAfterMB": 47.83,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 65536
+      },
+      "engine": {
+        "commits": 3000,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 302,
+        "commitsPerFsync": 9.93
+      },
+      "note": "group commit sync"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "isolation_snapshot_w8",
+      "datasetRows": 180000,
+      "workers": 8,
+      "durability": "async",
+      "isolation": "snapshot",
+      "ops": 1500,
+      "seconds": 0.0376,
+      "opsPerSec": 39898,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.0598,
+        "meanMs": 0.1841,
+        "p50Ms": 0.1231,
+        "p95Ms": 0.2591,
+        "p99Ms": 1.4476,
+        "p999Ms": 6.732,
+        "maxMs": 10.7245
+      },
+      "resources": {
+        "rssBeforeMB": 35.38,
+        "rssPeakMB": 35.6,
+        "rssAfterMB": 35.6,
+        "diskBytes": 100435655,
+        "dirBytes": 100435655,
+        "bytesPerRow": 557.98
+      },
+      "engine": {
+        "commits": 1500,
+        "conflicts": 110,
+        "rollbacks": 110,
+        "fsyncs": 0
+      },
+      "note": "isolation=snapshot"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "isolation_serializable_w8",
+      "datasetRows": 180000,
+      "workers": 8,
+      "durability": "async",
+      "isolation": "serializable",
+      "ops": 1500,
+      "seconds": 0.048,
+      "opsPerSec": 31245,
+      "latency": {
+        "count": 1500,
+        "minMs": 0.0546,
+        "meanMs": 0.188,
+        "p50Ms": 0.108,
+        "p95Ms": 0.2356,
+        "p99Ms": 1.3848,
+        "p999Ms": 8.8939,
+        "maxMs": 26.8381
+      },
+      "resources": {
+        "rssBeforeMB": 35.6,
+        "rssPeakMB": 35.6,
+        "rssAfterMB": 35.6,
+        "diskBytes": 100966487,
+        "dirBytes": 100966487,
+        "bytesPerRow": 560.92
+      },
+      "engine": {
+        "commits": 1500,
+        "conflicts": 125,
+        "rollbacks": 125,
+        "fsyncs": 0
+      },
+      "note": "isolation=serializable"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_tx_rmw_w1",
+      "datasetRows": 1,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0314,
+      "opsPerSec": 15912,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0511,
+        "meanMs": 0.0628,
+        "p50Ms": 0.0592,
+        "p95Ms": 0.08,
+        "p99Ms": 0.0958,
+        "p999Ms": 0.1521,
+        "maxMs": 0.4799
+      },
+      "resources": {
+        "rssBeforeMB": 35.56,
+        "rssPeakMB": 35.63,
+        "rssAfterMB": 35.63,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "db.tx RMW with OCC retry"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_tx_rmw_w8",
+      "datasetRows": 1,
+      "workers": 8,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0836,
+      "opsPerSec": 5979,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0548,
+        "meanMs": 0.8145,
+        "p50Ms": 0.0676,
+        "p95Ms": 0.119,
+        "p99Ms": 38.9278,
+        "p999Ms": 52.294,
+        "maxMs": 64.1923
+      },
+      "resources": {
+        "rssBeforeMB": 35.63,
+        "rssPeakMB": 35.63,
+        "rssAfterMB": 35.61,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 81,
+        "rollbacks": 81,
+        "fsyncs": 0
+      },
+      "note": "db.tx RMW with OCC retry"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_tx_rmw_w16",
+      "datasetRows": 1,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0898,
+      "opsPerSec": 5569,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0581,
+        "meanMs": 2.0058,
+        "p50Ms": 0.0807,
+        "p95Ms": 0.5346,
+        "p99Ms": 59.4444,
+        "p999Ms": 78.6356,
+        "maxMs": 84.8181
+      },
+      "resources": {
+        "rssBeforeMB": 35.72,
+        "rssPeakMB": 35.74,
+        "rssAfterMB": 35.74,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 153,
+        "rollbacks": 153,
+        "fsyncs": 0
+      },
+      "note": "db.tx RMW with OCC retry"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_atomic_inc_w1",
+      "datasetRows": 1,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0335,
+      "opsPerSec": 14938,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0423,
+        "meanMs": 0.0669,
+        "p50Ms": 0.0585,
+        "p95Ms": 0.1015,
+        "p99Ms": 0.1377,
+        "p999Ms": 0.4156,
+        "maxMs": 0.9966
+      },
+      "resources": {
+        "rssBeforeMB": 35.75,
+        "rssPeakMB": 35.75,
+        "rssAfterMB": 35.75,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "atomic inc(1) on int"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_atomic_inc_w8",
+      "datasetRows": 1,
+      "workers": 8,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0122,
+      "opsPerSec": 40986,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0622,
+        "meanMs": 0.1934,
+        "p50Ms": 0.1741,
+        "p95Ms": 0.381,
+        "p99Ms": 0.7164,
+        "p999Ms": 0.9172,
+        "maxMs": 1.0141
+      },
+      "resources": {
+        "rssBeforeMB": 35.77,
+        "rssPeakMB": 35.77,
+        "rssAfterMB": 35.77,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "atomic inc(1) on int"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "hotkey_atomic_inc_w16",
+      "datasetRows": 1,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0144,
+      "opsPerSec": 34749,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0718,
+        "meanMs": 0.4524,
+        "p50Ms": 0.3323,
+        "p95Ms": 1.1125,
+        "p99Ms": 1.768,
+        "p999Ms": 2.2773,
+        "maxMs": 2.4107
+      },
+      "resources": {
+        "rssBeforeMB": 35.77,
+        "rssPeakMB": 35.77,
+        "rssAfterMB": 35.77,
+        "diskBytes": 67108864,
+        "dirBytes": 67108864,
+        "bytesPerRow": 67108864
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      },
+      "note": "atomic inc(1) on int"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_before_point_lookup",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.0054360799999703885,
+      "opsPerSec": 36791.21720083027,
+      "latency": {
+        "count": 200,
+        "minMs": 0.021,
+        "meanMs": 0.0272,
+        "p50Ms": 0.0255,
+        "p95Ms": 0.0381,
+        "p99Ms": 0.0469,
+        "p999Ms": 0.0486,
+        "maxMs": 0.1349
+      },
+      "resources": {
+        "rssBeforeMB": 68.13,
+        "rssPeakMB": 68.13,
+        "rssAfterMB": 68.13,
+        "diskBytes": 504654439,
+        "dirBytes": 504654439
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_before_range_scan_100",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 50,
+      "seconds": 0.0055808829999878075,
+      "opsPerSec": 8959.155746520619,
+      "latency": {
+        "count": 50,
+        "minMs": 0.0965,
+        "meanMs": 0.1116,
+        "p50Ms": 0.1045,
+        "p95Ms": 0.1381,
+        "p99Ms": 0.1645,
+        "p999Ms": 0.1645,
+        "maxMs": 0.1962
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_churn_under_snapshot",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 3,
+      "rowsProcessed": 150000,
+      "seconds": 1.4377151660000091,
+      "opsPerSec": 2.086644191384972,
+      "rowsPerSec": 104332.2095692486,
+      "note": "disk 504.7MB -> 504.7MB"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_during_point_lookup",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.005626338999936706,
+      "opsPerSec": 35547.093767767976,
+      "latency": {
+        "count": 200,
+        "minMs": 0.0206,
+        "meanMs": 0.0281,
+        "p50Ms": 0.026,
+        "p95Ms": 0.0426,
+        "p99Ms": 0.0582,
+        "p999Ms": 0.0591,
+        "maxMs": 0.1375
+      },
+      "resources": {
+        "rssBeforeMB": 81.13,
+        "rssPeakMB": 81.13,
+        "rssAfterMB": 81.13,
+        "diskBytes": 504654439,
+        "dirBytes": 504654439
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_during_range_scan_100",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 50,
+      "seconds": 0.0055940499999705936,
+      "opsPerSec": 8938.068126002241,
+      "latency": {
+        "count": 50,
+        "minMs": 0.0974,
+        "meanMs": 0.1119,
+        "p50Ms": 0.1079,
+        "p95Ms": 0.133,
+        "p99Ms": 0.1391,
+        "p999Ms": 0.1391,
+        "maxMs": 0.1467
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_vacuum",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "rowsProcessed": 150000,
+      "seconds": 0.4822,
+      "opsPerSec": 2,
+      "rowsPerSec": 311101,
+      "resources": {
+        "rssBeforeMB": 81.13,
+        "rssPeakMB": 86.17,
+        "rssAfterMB": 86.17,
+        "diskBytes": 0,
+        "dirBytes": 530302738,
+        "bytesPerRow": 679.88
+      },
+      "note": "removed 150000 dead versions",
+      "engine": {
+        "commits": 0,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_compact",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 1,
+      "seconds": 0.6847,
+      "opsPerSec": 1,
+      "resources": {
+        "rssBeforeMB": 86.17,
+        "rssPeakMB": 87.72,
+        "rssAfterMB": 87.72,
+        "diskBytes": 0,
+        "dirBytes": 601746538,
+        "bytesPerRow": 771.47
+      },
+      "note": "reclaimed 0.00 MB"
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_after_point_lookup",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.00577779500001634,
+      "opsPerSec": 34615.2814351209,
+      "latency": {
+        "count": 200,
+        "minMs": 0.0221,
+        "meanMs": 0.0289,
+        "p50Ms": 0.0275,
+        "p95Ms": 0.0346,
+        "p99Ms": 0.05,
+        "p999Ms": 0.0562,
+        "maxMs": 0.148
+      },
+      "resources": {
+        "rssBeforeMB": 88.22,
+        "rssPeakMB": 88.22,
+        "rssAfterMB": 88.22,
+        "diskBytes": 601746538,
+        "dirBytes": 601746538
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "mvcc_after_range_scan_100",
+      "datasetRows": 780000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 50,
+      "seconds": 0.005638578999976744,
+      "opsPerSec": 8867.482392320162,
+      "latency": {
+        "count": 50,
+        "minMs": 0.0948,
+        "meanMs": 0.1128,
+        "p50Ms": 0.1109,
+        "p95Ms": 0.1371,
+        "p99Ms": 0.1492,
+        "p999Ms": 0.1492,
+        "maxMs": 0.1563
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_point_lookup_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0126,
+      "opsPerSec": 39696,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0211,
+        "meanMs": 0.0251,
+        "p50Ms": 0.0237,
+        "p95Ms": 0.0312,
+        "p99Ms": 0.047,
+        "p999Ms": 0.0515,
+        "maxMs": 0.1474
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.58,
+        "diskBytes": 99904753,
+        "dirBytes": 99904753,
+        "bytesPerRow": 555.03
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_point_lookup_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0027,
+      "opsPerSec": 181992,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0247,
+        "meanMs": 0.0865,
+        "p50Ms": 0.0843,
+        "p95Ms": 0.1588,
+        "p99Ms": 0.1867,
+        "p999Ms": 0.2086,
+        "maxMs": 0.2091
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.58,
+        "diskBytes": 99904753,
+        "dirBytes": 99904753,
+        "bytesPerRow": 555.03
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_mixed_90_10_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0143,
+      "opsPerSec": 34972,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0214,
+        "meanMs": 0.0285,
+        "p50Ms": 0.026,
+        "p95Ms": 0.041,
+        "p99Ms": 0.0557,
+        "p999Ms": 0.1044,
+        "maxMs": 0.4377
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.58,
+        "diskBytes": 99920512,
+        "dirBytes": 99920512,
+        "bytesPerRow": 555.11
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_mixed_90_10_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0031,
+      "opsPerSec": 159717,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0235,
+        "meanMs": 0.0991,
+        "p50Ms": 0.0755,
+        "p95Ms": 0.1925,
+        "p99Ms": 0.5449,
+        "p999Ms": 0.5919,
+        "maxMs": 0.6182
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.58,
+        "diskBytes": 99935542,
+        "dirBytes": 99935542,
+        "bytesPerRow": 555.2
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_tx_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.0146,
+      "opsPerSec": 13742,
+      "latency": {
+        "count": 200,
+        "minMs": 0.0633,
+        "meanMs": 0.0727,
+        "p50Ms": 0.0705,
+        "p95Ms": 0.0822,
+        "p99Ms": 0.0955,
+        "p999Ms": 0.1056,
+        "maxMs": 0.2262
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.58,
+        "diskBytes": 100007180,
+        "dirBytes": 100007180,
+        "bytesPerRow": 555.6
+      },
+      "engine": {
+        "commits": 200,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_embedded_tx_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.0034,
+      "opsPerSec": 59466,
+      "latency": {
+        "count": 200,
+        "minMs": 0.1048,
+        "meanMs": 0.2628,
+        "p50Ms": 0.2437,
+        "p95Ms": 0.4474,
+        "p99Ms": 0.5677,
+        "p999Ms": 0.5965,
+        "maxMs": 0.9393
+      },
+      "resources": {
+        "rssBeforeMB": 93.58,
+        "rssPeakMB": 93.58,
+        "rssAfterMB": 93.56,
+        "diskBytes": 100078623,
+        "dirBytes": 100078623,
+        "bytesPerRow": 555.99
+      },
+      "engine": {
+        "commits": 200,
+        "conflicts": 2,
+        "rollbacks": 2,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_point_lookup_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0529,
+      "opsPerSec": 9452,
+      "latency": {
+        "count": 500,
+        "minMs": 0.0642,
+        "meanMs": 0.1057,
+        "p50Ms": 0.0999,
+        "p95Ms": 0.1816,
+        "p99Ms": 0.2631,
+        "p999Ms": 0.8755,
+        "maxMs": 1.4136
+      },
+      "resources": {
+        "rssBeforeMB": 93.56,
+        "rssPeakMB": 94.8,
+        "rssAfterMB": 94.8,
+        "diskBytes": 100078623,
+        "dirBytes": 100078623,
+        "bytesPerRow": 555.99
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_point_lookup_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0131,
+      "opsPerSec": 38096,
+      "latency": {
+        "count": 500,
+        "minMs": 0.1093,
+        "meanMs": 0.4163,
+        "p50Ms": 0.3534,
+        "p95Ms": 0.8702,
+        "p99Ms": 0.9345,
+        "p999Ms": 1.3094,
+        "maxMs": 1.3104
+      },
+      "resources": {
+        "rssBeforeMB": 94.8,
+        "rssPeakMB": 94.91,
+        "rssAfterMB": 94.91,
+        "diskBytes": 100078623,
+        "dirBytes": 100078623,
+        "bytesPerRow": 555.99
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_mixed_90_10_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0355,
+      "opsPerSec": 14089,
+      "latency": {
+        "count": 500,
+        "minMs": 0.061,
+        "meanMs": 0.0709,
+        "p50Ms": 0.0666,
+        "p95Ms": 0.0878,
+        "p99Ms": 0.1047,
+        "p999Ms": 0.1655,
+        "maxMs": 0.595
+      },
+      "resources": {
+        "rssBeforeMB": 94.91,
+        "rssPeakMB": 94.94,
+        "rssAfterMB": 94.94,
+        "diskBytes": 100094382,
+        "dirBytes": 100094382,
+        "bytesPerRow": 556.08
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_mixed_90_10_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 500,
+      "seconds": 0.0108,
+      "opsPerSec": 46168,
+      "latency": {
+        "count": 500,
+        "minMs": 0.2101,
+        "meanMs": 0.3438,
+        "p50Ms": 0.3061,
+        "p95Ms": 0.6128,
+        "p99Ms": 0.7652,
+        "p999Ms": 1.0582,
+        "maxMs": 1.0676
+      },
+      "resources": {
+        "rssBeforeMB": 94.94,
+        "rssPeakMB": 94.95,
+        "rssAfterMB": 94.95,
+        "diskBytes": 100109412,
+        "dirBytes": 100109412,
+        "bytesPerRow": 556.16
+      },
+      "engine": {
+        "commits": 500,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_tx_w1",
+      "datasetRows": 180000,
+      "workers": 1,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.0475,
+      "opsPerSec": 4207,
+      "latency": {
+        "count": 200,
+        "minMs": 0.179,
+        "meanMs": 0.2376,
+        "p50Ms": 0.2314,
+        "p95Ms": 0.2965,
+        "p99Ms": 0.522,
+        "p999Ms": 0.6905,
+        "maxMs": 0.717
+      },
+      "resources": {
+        "rssBeforeMB": 94.95,
+        "rssPeakMB": 95.25,
+        "rssAfterMB": 95.25,
+        "diskBytes": 100181050,
+        "dirBytes": 100181050,
+        "bytesPerRow": 556.56
+      },
+      "engine": {
+        "commits": 200,
+        "conflicts": 0,
+        "rollbacks": 0,
+        "fsyncs": 0
+      }
+    },
+    {
+      "suite": "oltp",
+      "scenario": "transport_http_tx_w16",
+      "datasetRows": 180000,
+      "workers": 16,
+      "durability": "async",
+      "ops": 200,
+      "seconds": 0.0179,
+      "opsPerSec": 11163,
+      "latency": {
+        "count": 200,
+        "minMs": 0.9241,
+        "meanMs": 1.4058,
+        "p50Ms": 1.283,
+        "p95Ms": 2.0217,
+        "p99Ms": 2.3764,
+        "p999Ms": 2.416,
+        "maxMs": 2.8942
+      },
+      "resources": {
+        "rssBeforeMB": 95.25,
+        "rssPeakMB": 95.28,
+        "rssAfterMB": 95.28,
+        "diskBytes": 100252493,
+        "dirBytes": 100252493,
+        "bytesPerRow": 556.96
+      },
+      "engine": {
+        "commits": 200,
+        "conflicts": 1,
+        "rollbacks": 1,
+        "fsyncs": 0
+      }
+    }
+  ]
+}
